@@ -14,9 +14,11 @@ from pathlib import Path
 if __package__:
     from .deal_history import get_json
     from .settlement import lookup
+    from .tennis_entries import tennis_entries
 else:
     from deal_history import get_json
     from settlement import lookup
+    from tennis_entries import tennis_entries
 
 
 API = "https://data-api.polymarket.com/v2/positions"
@@ -32,7 +34,10 @@ def number(value):
     return n
 
 
-def release_tags(repository, gh):
+TENNIS_TAG = "ShimonTennis"
+
+
+def release_tags(repository, gh, checkout=None):
     result = subprocess.run(
         [gh, "api", "--paginate", "--slurp", f"repos/{repository}/tags?per_page=100"],
         check=True,
@@ -40,18 +45,47 @@ def release_tags(repository, gh):
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         timeout=45,
     )
-    tags = [
-        (int(t["name"][10:]), t)
-        for page in json.loads(result.stdout)
-        for t in page
-        if re.fullmatch(r"Successful[1-9][0-9]*", t["name"])
-    ]
+    tags = {}
+    for page in json.loads(result.stdout):
+        for t in page:
+            name = t["name"]
+            if name.casefold() == TENNIS_TAG.casefold():
+                name = TENNIS_TAG
+            elif not re.fullmatch(r"Successful[1-9][0-9]*", name):
+                continue
+            if name in tags and tags[name] != t["commit"]["sha"]:
+                raise ValueError("Conflicting reporting tags")
+            tags[name] = t["commit"]["sha"]
+    if checkout and Path(checkout).is_dir():
+        local = subprocess.run(
+            [
+                "git",
+                "-C",
+                checkout,
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "refs/tags/shimonTennis^{commit}",
+            ],
+            check=False,
+            capture_output=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if local.returncode == 0:
+            commit = local.stdout.decode().strip()
+            if TENNIS_TAG in tags and tags[TENNIS_TAG] != commit:
+                raise ValueError("Local and remote Challenger tags disagree")
+            tags[TENNIS_TAG] = commit
+        elif local.returncode != 1:
+            local.check_returncode()
     if not tags:
         raise ValueError("No numbered release tag found")
-    ordered = [
-        (t["name"], t["commit"]["sha"])
-        for _, t in sorted(tags, key=lambda item: item[0])
-    ]
+    # The named tennis period was introduced between Successful8 and Successful9.
+    ordered = sorted(
+        tags.items(),
+        key=lambda t: (8, 1) if t[0] == TENNIS_TAG else (int(t[0][10:]), 0),
+    )
     if any(not re.fullmatch(r"[0-9a-f]{40}", sha) for _, sha in ordered):
         raise ValueError("Invalid tagged commit")
     return ordered
@@ -108,7 +142,7 @@ def tag_periods(history, tags, includes=None):
     """Open a period at the first deployment of the tag or a following commit."""
     periods = {}
     index = 0
-    for tag, sha in tags:  # numeric order; bundled tags can share a boundary
+    for tag, sha in tags:  # release order; bundled tags can share a boundary
         for i in range(index, len(history)):
             manifest = history[i]["manifest"]
             deployed = manifest["source_commit"]
@@ -117,6 +151,41 @@ def tag_periods(history, tags, includes=None):
                 index = i
                 break
     return periods
+
+
+def entry_timeline(history, tags, includes):
+    # The numbered series is chronological. Challenger is a parallel lineage:
+    # deploying it on this runner cannot relabel a separate numbered branch.
+    numbered = [(name, sha) for name, sha in tags if name != TENNIS_TAG]
+    periods = tag_periods(history, numbered, includes)
+    names = list(periods)
+    boundaries = [periods[name][0] for name in names]
+    tennis = dict(tags).get(TENNIS_TAG)
+    if tennis is None:
+        return periods, boundaries, names
+
+    later = tags[[name for name, _ in tags].index(TENNIS_TAG) + 1 :]
+    clocks, labels = [], []
+    for deployment in history:
+        at = activation(deployment)
+        manifest = deployment["manifest"]
+        head = manifest["source_commit"]
+        i = bisect.bisect_right(boundaries, at) - 1
+        label = names[i] if i >= 0 else None
+        if head == tennis or (includes and includes(tennis, head)):
+            periods.setdefault(TENNIS_TAG, (at, manifest["artifact_id"]))
+            label = next(
+                (
+                    name
+                    for name, sha in reversed(later)
+                    if head == sha or (includes and includes(sha, head))
+                ),
+                TENNIS_TAG,
+            )
+            periods.setdefault(label, (at, manifest["artifact_id"]))
+        clocks.append(at)
+        labels.append(label)
+    return periods, clocks, labels
 
 
 def period_entries(path, tags, includes=None):
@@ -152,11 +221,9 @@ def period_entries(path, tags, includes=None):
                 WHEN 'enter_pair' THEN a.action_id ELSE json_extract(a.action,'$.pair_id') END
             WHERE json_extract(e.body,'$.side')='BUY'
         """).fetchall()
-    periods = tag_periods(history, tags, includes)
-    names = list(periods)
-    boundaries = [periods[name][0] for name in names]
+    periods, boundaries, labels = entry_timeline(history, tags, includes)
     sizes = collections.Counter()
-    purchases = {name: collections.Counter() for name in names}
+    purchases = {name: collections.Counter() for name in periods}
     for body, condition, action_body, action_id, prepared, pair_body in rows:
         execution, action = json.loads(body), json.loads(action_body)
         if condition != execution["condition"] or condition != action["condition"]:
@@ -176,8 +243,12 @@ def period_entries(path, tags, includes=None):
             ):
                 raise ValueError("Pair attribution mismatch")
             index = bisect.bisect_right(boundaries, pair["created_at"]) - 1
-            if prepared >= pair["created_at"] and index >= 0:
-                purchases[names[index]][key] += qty
+            if (
+                prepared >= pair["created_at"]
+                and index >= 0
+                and labels[index] is not None
+            ):
+                purchases[labels[index]][key] += qty
     return release["wallet"], sizes, periods, purchases
 
 
@@ -350,6 +421,7 @@ def build(
     settlements=None,
     tag=None,
     prior_periods=None,
+    open_by_tag=None,
 ):
     markets = collections.defaultdict(list)
     for row in reconcile_positions(rows):
@@ -360,6 +432,14 @@ def build(
         markets[row["condition_id"]].append(row)
     deals, provisional = [], []
     for legs in markets.values():
+        is_bot = all(matched(r, sizes) for r in legs)
+        is_latest = is_bot and belongs_to_period(legs, sizes, start, latest)
+        release = tag if is_latest else None
+        if is_bot and not is_latest:
+            for name, (begin, buys) in (prior_periods or {}).items():
+                if belongs_to_period(legs, sizes, begin, buys):
+                    release = name
+                    break
         settlement = (settlements or {}).get(legs[0]["condition_id"])
         if settlement and (
             settlement.closed > now
@@ -371,6 +451,8 @@ def build(
         if not settlement and material:
             marked = price_rule_loss(legs)
             if marked is None:
+                if release and open_by_tag is not None:
+                    open_by_tag[release] += 1
                 continue
         legs.sort(key=lambda row: (row["outcome_index"], row["token_id"]))
         last = max(int(r["last_event_at"]) for r in legs)
@@ -396,9 +478,6 @@ def build(
             pnl += round(additional * PNL_SCALE)
             if material:
                 last = max(last, settlement.closed)
-        is_bot = all(matched(r, sizes) for r in legs)
-
-        is_latest = is_bot and belongs_to_period(legs, sizes, start, latest)
         # Only these public market/result fields cross the publication boundary.
         deal = dict(
             market=title,
@@ -409,13 +488,8 @@ def build(
             verified=is_bot,
             dust=not material and any(number(r["current_size"]) > 0 for r in legs),
         )
-        if is_latest and tag:
-            deal["releaseTag"] = tag
-        elif is_bot:
-            for name, (begin, purchases) in (prior_periods or {}).items():
-                if belongs_to_period(legs, sizes, begin, purchases):
-                    deal["releaseTag"] = name
-                    break
+        if release:
+            deal["releaseTag"] = release
         if settlement and material:
             deal["settled"] = True
         if marked:
@@ -452,21 +526,35 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         from bankroll_flows import FundingHistoryUnavailable, funding_for_period
         from deal_history import activity_by_market, populate
         from opening_equity import attach_opening_equity
-    tags = release_tags(repository, gh)
-    tag, commit = tags[-1]
-    # Rolling attribution is enabled starting with Successful8.
-    rolling = [(name, sha) for name, sha in tags if int(name[10:]) >= 8]
     source_path = Path(__file__).resolve().parents[1] / ".local" / "release-source.txt"
     checkout = (
         source_path.read_text(encoding="utf-8").strip()
         if source_path.is_file()
         else None
     )
-    wallet, sizes, periods, purchases = period_entries(
-        ledger,
-        rolling or [(tag, commit)],
-        lambda base, head: includes_commit(base, head, repository, gh, checkout),
-    )
+    tags = release_tags(repository, gh, checkout)
+    tag, commit = tags[-1]
+    rolling = [
+        (name, sha) for name, sha in tags if name == TENNIS_TAG or int(name[10:]) >= 8
+    ] or [(tag, commit)]
+
+    def includes(base, head):
+        return includes_commit(base, head, repository, gh, checkout)
+
+    wallet, sizes, periods, purchases = period_entries(ledger, rolling, includes)
+    tennis_source = source_path.with_name("tennis-source.txt")
+    if tennis_source.is_file():
+        if not any(name == TENNIS_TAG for name, _ in rolling):
+            raise ValueError("Configured Challenger tag unavailable")
+        tennis_dir = Path(tennis_source.read_text(encoding="utf-8").strip())
+        tennis_sizes, tennis_periods, tennis_buys = tennis_entries(
+            tennis_dir, wallet, rolling, includes
+        )
+        sizes.update(tennis_sizes)
+        for name, boundary in tennis_periods.items():
+            if name not in periods or boundary[0] < periods[name][0]:
+                periods[name] = boundary
+            purchases.setdefault(name, collections.Counter()).update(tennis_buys[name])
     start, artifact = periods.get(tag, (None, ""))
     rows = fetch_positions(wallet, "CLOSED") + fetch_positions(wallet, "OPEN")
     if not rows:
@@ -476,14 +564,16 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
     )
     activity = activity_by_market(wallet)
     history_jobs = []
+    open_by_tag = collections.Counter()
     result = build(
         rows,
-        method_label(artifact),
+        "Challenger tennis" if tag == TENNIS_TAG else method_label(artifact),
         start,
         sizes,
         purchases.get(tag, {}),
         int(time.time()),
         history_jobs=history_jobs,
+        open_by_tag=open_by_tag,
         tag=tag,
         prior_periods={
             name: (begin, purchases[name])
@@ -529,7 +619,16 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             result["externalFlows"] = [
                 flow for flow in flows if first < flow["at"] <= last
             ]
-    return {**result, "tag": tag, "commit": commit, "tagActive": start is not None}
+    return {
+        **result,
+        "tag": tag,
+        "commit": commit,
+        "tagActive": start is not None,
+        "releaseScopes": [
+            {"tag": name, "openMarkets": open_by_tag[name]}
+            for name, _ in reversed(rolling)
+        ],
+    }
 
 
 if __name__ == "__main__":

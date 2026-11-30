@@ -85,6 +85,10 @@ function setMoney(id, amount) {
 const sum = (rows) => rows.reduce((total, r) => total + r.pnl, 0);
 const endpointTime = (row) => row.markedAt ?? row.closed;
 const resultTime = (row) => row.crashAt ?? endpointTime(row);
+function openMarketLabel(tag) {
+  const count = data.releaseScopes?.find((scope) => scope.tag === tag)?.openMarkets;
+  return count ? ` · ${count} open market${count === 1 ? "" : "s"}` : "";
+}
 function updateSummary() {
   const latest = results.filter((r) => r.method);
   const marked = data.provisional ?? [];
@@ -99,9 +103,8 @@ function updateSummary() {
   const selection = scope.value;
   scope.querySelector('[value="method"]').textContent = "Tag · " + data.tag;
   for (const option of scope.querySelectorAll("[data-prior-tag]")) option.remove();
-  const priorTags = [...new Set(results.map((r) => r.releaseTag))]
-    .filter((tag) => tag && tag !== data.tag)
-    .sort((a, b) => Number(b.slice(10)) - Number(a.slice(10)));
+  const tags = data.releaseScopes?.map((entry) => entry.tag) ?? results.map((r) => r.releaseTag);
+  const priorTags = [...new Set(tags)].filter((tag) => tag && tag !== data.tag);
   for (const tag of priorTags) {
     const option = new Option("Tag · " + tag, tag);
     option.dataset.priorTag = "";
@@ -110,7 +113,7 @@ function updateSummary() {
   if ([...scope.options].some((option) => option.value === selection))
     scope.value = selection;
   byId("methodCount").textContent =
-    latest.length + (latest.length === 1 ? " deal" : " deals");
+    latest.length + (latest.length === 1 ? " deal" : " deals") + openMarketLabel(data.tag);
   byId("count").textContent = results.length.toLocaleString("en-US");
   if (data.deals.length)
     byId("firstClose").textContent =
@@ -131,7 +134,7 @@ function updateSummary() {
         data.commit.slice(0, 7) +
         ") began a release period on " +
         dateAt(data.methodSince, { dateStyle: "medium", timeStyle: "short" }) +
-        " UTC. Following deployments count toward this tag until the next numbered Successful release starts trading.";
+        " UTC. Untagged follow-up commits count toward the same tag on that worker.";
 }
 
 function renderOutcomes(rows) {
@@ -373,7 +376,9 @@ function renderList() {
         "empty",
         byId("result").value === "provisional"
           ? "No open positions meet the 99% loss rule in this view."
-          : "No deals match these filters.",
+          : !scoped.length && byId("result").value === "all" && !byId("search").value
+            ? "No closed deals or provisional losses in this view yet."
+            : "No deals match these filters.",
       ),
     );
   byId("prev").disabled = page === 0;
@@ -418,8 +423,9 @@ function changeScope() {
   else if (field === "verified" || field === "method")
     scoped = results.filter((r) => r[field]);
   else scoped = results.filter((r) => r.releaseTag === field);
+  const tag = field === "method" ? data.tag : field;
   byId("ledgerDesc").textContent =
-    `${select.selectedOptions[0].textContent} · ${scoped.length} markets · Newest first · Your local time`;
+    `${select.selectedOptions[0].textContent} · ${scoped.length} counted${openMarketLabel(tag)} · Newest first · Your local time`;
   draw();
   filterList();
 }
@@ -493,11 +499,19 @@ async function loadSnapshot() {
     )
       throw Error("Invalid snapshot");
     if (!data || data.checked !== next.checked) {
+      const firstLoad = !data;
       data = next;
       results = [...marked, ...next.deals].sort(
         (a, b) => resultTime(b) - resultTime(a),
       );
       updateSummary();
+      if (firstLoad) {
+        const tag = new URLSearchParams(location.search).get("tag");
+        const scope = byId("scope");
+        if (tag === data.tag) scope.value = "method";
+        else if ([...scope.options].some((o) => o.hasAttribute("data-prior-tag") && o.value === tag))
+          scope.value = tag;
+      }
       changeScope();
     }
     notice(

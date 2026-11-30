@@ -16,7 +16,7 @@
     <script src="deal-performance.js" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
     <script src="apy-card.js?v=money-weighted" defer></script>
-    <script src="dashboard.js?v=account-scope" defer></script>
+    <script src="dashboard.js?v=tennis-scope" defer></script>
   </head>
   <body>
     <a class="skip" href="#performance">Skip to performance</a>
@@ -341,10 +341,10 @@
       <p>
         Entire account includes bot and manual activity. Ledger-matched bot
         includes markets whose purchases reconcile to the bot’s execution
-        ledger across all deployments. Starting with Successful8, each numbered
-        tag covers its deployment and later commits until the next numbered tag
-        reaches the bot. A deal belongs to the period in which its bot pairs
-        opened, even if it closes under a later tag. Markets with purchases
+        ledgers across all deployments. Successful8 and ShimonTennis include
+        their untagged follow-up commits. ShimonTennis uses confirmed purchases
+        from the Challenger tennis worker. Each entry keeps the tag its worker
+        ran when it opened the position, even if it closes later. Markets with purchases
         from multiple periods stay in the broader views.
       </p>
       <p id="methodNotes">Reading the tagged release…</p>
