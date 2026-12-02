@@ -177,21 +177,18 @@ function dealPlot(deal, history) {
         preciseCloseTime.format(deal.crashAt * 1000),
     );
   }
+  let diamond = null;
   if (endValue != null) {
-    svg(
-      "path",
-      {
-        class: "close-diamond",
-        d: "M" + endX + "," + (y(endValue) - 5) + " l5,5 -5,5 -5,-5 Z",
-      },
-      chart,
-    );
+    diamond = span("span", "close-diamond-dot", "");
+    diamond.setAttribute("aria-hidden", "true");
+    diamond.style.left = (endX / width) * 100 + "%";
+    diamond.style.top = (y(endValue) / height) * 100 + "%";
+    field.append(diamond);
   }
-  const cursor = svg(
-    "circle",
-    { class: "sample-cursor", r: 4, visibility: "hidden" },
-    chart,
-  );
+  const cursor = span("span", "sample-cursor-dot", "");
+  cursor.setAttribute("aria-hidden", "true");
+  cursor.hidden = true;
+  field.append(cursor);
   const readout = span("output", "sample-readout", "");
   readout.hidden = true;
   field.append(readout);
@@ -199,15 +196,21 @@ function dealPlot(deal, history) {
   function inspect(index) {
     active = Math.max(0, Math.min(index, samples.length - 1));
     const [t, value] = samples[active];
-    cursor.setAttribute("cx", x(t));
-    if (value != null) cursor.setAttribute("cy", y(value));
-    cursor.setAttribute("visibility", value == null ? "hidden" : "visible");
+    const px = x(t);
+    if (value != null) {
+      cursor.style.left = (px / width) * 100 + "%";
+      cursor.style.top = (y(value) / height) * 100 + "%";
+      cursor.hidden = false;
+    } else {
+      cursor.hidden = true;
+    }
     const atEnd = active === samples.length - 1;
     const formatter = crashed && atEnd ? preciseCloseTime : localCloseTime;
     readout.textContent =
       (atEnd ? endText : "Estimate " + cash(value)) +
       " · " +
       formatter.format((start + t) * 1000);
+    readout.classList.toggle("align-left", px > width / 2);
     readout.hidden = false;
   }
   function nearest(event) {
@@ -223,7 +226,7 @@ function dealPlot(deal, history) {
     inspect(best);
   }
   function hide() {
-    cursor.setAttribute("visibility", "hidden");
+    cursor.hidden = true;
     readout.hidden = true;
   }
   chart.addEventListener("pointermove", nearest);
@@ -308,14 +311,19 @@ function renderDealCard(deal) {
       ),
     );
   }
+  const moodKey = Object.hasOwn(moodLabels, h.mood)
+    ? h.mood
+    : deal.pnl < 0
+      ? "losing"
+      : "unrated";
   const face = span("div", "deal-face", "");
   const photo = document.createElement("img");
-  photo.src = "moods/" + h.mood + ".webp";
+  photo.src = "moods/" + moodKey + ".webp";
   photo.width = photo.height = 78;
   photo.alt = "";
   photo.decoding = "async";
-  const mood = span("span", "deal-mood", moodLabels[h.mood]);
-  mood.setAttribute("aria-label", "Deal mood: " + moodLabels[h.mood]);
+  const mood = span("span", "deal-mood", moodLabels[moodKey]);
+  mood.setAttribute("aria-label", "Deal mood: " + moodLabels[moodKey]);
   face.append(photo, mood);
   top.append(heading, face);
 
@@ -353,11 +361,7 @@ function renderDealCard(deal) {
   const opened = span("div", "", "");
   opened.append(
     span("span", "", "Opened"),
-    span(
-      "div",
-      "",
-      h.opened ? localCloseTime.format(h.opened * 1000) : "Unavailable",
-    ),
+    h.opened ? dealTime(h.opened) : span("div", "", "Unavailable"),
   );
   const closed = span("div", "", "");
   closed.append(
@@ -385,7 +389,12 @@ function renderDealCard(deal) {
     card.append(crossing);
   }
   card.append(dates);
-  if (deal.bookedAt > deal.closed) {
+  if (
+    deal.bookedAt > deal.closed &&
+    deal.bookedAt - deal.closed >= 60 &&
+    localCloseTime.format(deal.bookedAt * 1000) !==
+      localCloseTime.format(deal.closed * 1000)
+  ) {
     const booking = span("div", "deal-booking", "");
     booking.append("Last booking ", dealTime(deal.bookedAt));
     card.append(booking);

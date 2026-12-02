@@ -12,6 +12,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from decimal import Decimal
+from http.client import HTTPException
 from itertools import groupby, pairwise
 from typing import NamedTuple
 from urllib.error import HTTPError, URLError
@@ -25,8 +26,9 @@ QUANTUM = Decimal("0.0001")
 
 
 def get_json(endpoint, params, *, timeout=14):
+    url = endpoint + ("?" + urlencode(params) if params else "")
     request = Request(
-        endpoint + "?" + urlencode(params),
+        url,
         headers={"User-Agent": "GiladPublicDashboard/1.0"},
     )
     for attempt in range(3):
@@ -37,11 +39,11 @@ def get_json(endpoint, params, *, timeout=14):
             exc.close()
             if exc.code not in {408, 429, 500, 502, 503, 504} or attempt == 2:
                 raise
-            retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+            retry_after = (exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
             delay = int(retry_after) if retry_after.isdigit() else 2**attempt
             if delay > 30:
                 raise
-        except (URLError, TimeoutError, ConnectionError):
+        except (URLError, TimeoutError, ConnectionError, HTTPException):
             if attempt == 2:
                 raise
             delay = 2**attempt
@@ -80,8 +82,11 @@ def token_prices(token, start, end, directory, *, cache_result=True):
     digest = hashlib.sha256(f"{token}|{start}|{end}|1".encode()).hexdigest()
     path = directory / (digest + ".json.gz")
     if path.exists() and time.time() - path.stat().st_mtime < 7 * 86400:
-        with gzip.open(path, "rt", encoding="utf-8") as stream:
-            return json.load(stream)
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as stream:
+                return json.load(stream)
+        except (OSError, EOFError, ValueError):
+            pass
     accumulated = {}
     clock = start - GAP
     while clock < end:
@@ -102,8 +107,24 @@ def token_prices(token, start, end, directory, *, cache_result=True):
         return result
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
-        temp.write(gzip.compress(json.dumps(result, separators=(",", ":")).encode()))
-    os.replace(temp.name, path)
+        temp_name = temp.name
+        try:
+            temp.write(gzip.compress(json.dumps(result, separators=(",", ":")).encode()))
+        except BaseException:
+            temp.close()
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+            raise
+    try:
+        os.replace(temp_name, path)
+    except BaseException:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
     return result
 
 

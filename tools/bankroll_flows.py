@@ -38,7 +38,7 @@ def fetch_external_flows(wallet, checked):
     }
     totals = defaultdict(Decimal)
     transactions, events, cursors = {}, {}, set()
-    while True:
+    for _ in range(100):
         try:
             page = get_json("https://data-api.polymarket.com/v2/activity", params)
         except (OSError, HTTPException, ValueError) as exc:
@@ -108,6 +108,8 @@ def fetch_external_flows(wallet, checked):
             raise FundingHistoryUnavailable("Incomplete funding pagination")
         cursors.add(cursor)
         params["cursor"] = cursor
+    else:
+        raise FundingHistoryUnavailable("Funding history exceeds pagination budget")
 
     flows = []
     for at, total in sorted(totals.items()):

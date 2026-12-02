@@ -169,3 +169,21 @@ def test_settlement_extends_graph_beyond_last_trade_and_sets_losing_mood():
     )
     assert h["coverage"] == "full" and h["mood"] == "losing"
     assert h["segments"][0][-1] == [99, -10500]
+
+
+def test_malformed_gamma_or_http_exception_handled_cleanly(monkeypatch):
+    from http.client import RemoteDisconnected
+
+    book, market = records()
+    assert confirm("m", book, [{**market, "clobTokenIds": None}]) is None
+    assert confirm("m", book, [{**market, "closedTime": "not-a-date"}]) is None
+
+    condition = "0x" + "c" * 64
+    row = {"condition_id": condition, "current_size": 0, "status": "CLOSED"}
+    activity = {condition: [{"type": "REDEEM", "size": Decimal("2")}]}
+
+    def disconnected(*_):
+        raise RemoteDisconnected("closed")
+
+    monkeypatch.setattr("tools.settlement.get_json", disconnected)
+    assert lookup([row], Decimal(".01"), activity=activity) == {}

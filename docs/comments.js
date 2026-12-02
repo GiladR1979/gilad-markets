@@ -8,6 +8,10 @@
     dateStyle: "medium",
     timeStyle: "short",
   });
+  const preciseDate = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "full",
+    timeStyle: "long",
+  });
   const batch = 6;
   let limit = batch;
   let current = null;
@@ -17,7 +21,8 @@
     const avatar = document.createElement("span");
     avatar.className = "comment-avatar";
     avatar.setAttribute("aria-hidden", "true");
-    avatar.textContent = comment.author.slice(0, 2).toUpperCase();
+    avatar.textContent =
+      [...comment.author.trim()].slice(0, 2).join("").toUpperCase() || "?";
     const content = document.createElement("div");
     const meta = document.createElement("div");
     meta.className = "comment-meta";
@@ -25,7 +30,9 @@
     name.textContent = comment.author;
     const date = document.createElement("time");
     date.dateTime = comment.created;
-    date.textContent = localDate.format(new Date(comment.created));
+    const createdAt = new Date(comment.created);
+    date.textContent = localDate.format(createdAt);
+    date.title = preciseDate.format(createdAt);
     meta.append(name, date);
     const message = document.createElement("p");
     message.className = "comment-text";
@@ -66,12 +73,13 @@
         show();
       }
     } catch {
-      current = null;
-      list.replaceChildren();
-      list.hidden = more.hidden = true;
-      status.hidden = false;
-      status.textContent =
-        "Comments are temporarily unavailable. You can still open the GitHub thread.";
+      if (current === null) {
+        list.replaceChildren();
+        list.hidden = more.hidden = true;
+        status.hidden = false;
+        status.textContent =
+          "Comments are temporarily unavailable. You can still open the GitHub thread.";
+      }
     }
   }
   more.addEventListener("click", () => {

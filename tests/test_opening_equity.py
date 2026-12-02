@@ -73,3 +73,25 @@ def test_archived_checkpoint_is_bound_to_wallet_and_the_single_verified_entry(tm
     assert attach(point) == [None, {"at": 99, "value": 798363}, None]
     assert attach({**point, "wallet": "someone else"}) == [None] * 3
     assert attach({**point, "at": 101}) == [None] * 3
+
+
+def test_null_prepared_at_row_is_skipped_without_error(tmp_path):
+    ledger = tmp_path / "ledger.sqlite"
+    with sqlite3.connect(ledger) as db:
+        db.execute(
+            "CREATE TABLE rn2_actions(prepared_at REAL, snapshot TEXT, action TEXT)"
+        )
+        snapshot = {
+            "wallet": "owner",
+            "snapshot_id": "s1",
+            "complete": True,
+            "equity": 500_000,
+            "evidence": [{"requested_at": 90, "received_at": 95}],
+        }
+        db.execute(
+            "INSERT INTO rn2_actions VALUES(?,?,?)",
+            (None, json.dumps(snapshot), json.dumps({"snapshot_id": "s1"})),
+        )
+    deals = [{"history": {"opened": 100}}]
+    attach_opening_equity(ledger, "owner", deals)
+    assert "openingEquity" not in deals[0]["history"]

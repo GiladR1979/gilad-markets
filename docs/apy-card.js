@@ -39,7 +39,7 @@ function apyDuration(days) {
   }).format(hours);
 }
 
-function renderApyCard(estimate) {
+function renderApyCard(estimate, openMarkets = 0) {
   const { text, tier, reason, count, days, missingCount, provisionalCount } =
     estimate;
   const card = byId("apy"),
@@ -57,10 +57,14 @@ function renderApyCard(estimate) {
   }
   image.hidden = !tier;
   value.textContent = text;
-  value.style.setProperty(
-    "--apy-value-size",
-    Math.min(18, 125 / text.length) + "cqi",
-  );
+  if (tier) {
+    value.style.setProperty(
+      "--apy-value-size",
+      Math.min(18, 125 / text.length) + "cqi",
+    );
+  } else {
+    value.style.removeProperty("--apy-value-size");
+  }
 
   const sample = byId("apy-sample");
   const deals =
@@ -68,7 +72,9 @@ function renderApyCard(estimate) {
   if (reason === "no-closed-deals") {
     sample.textContent = provisionalCount
       ? "Only open positions match these filters. APY uses closed deals."
-      : "No closed deals match these filters.";
+      : openMarkets > 0
+        ? `${openMarkets.toLocaleString()} open market${openMarkets === 1 ? " is" : "s are"} still running. APY calculates once deals close.`
+        : "No closed deals match these filters.";
   } else if (reason === "missing-history") {
     sample.textContent =
       "APY unavailable. Entry or closing records are missing for " +
@@ -139,7 +145,7 @@ function renderApyCard(estimate) {
         : cash(estimate.netFlows) +
           " · " +
           estimate.flowCount.toLocaleString() +
-          (estimate.flowCount === 1 ? " transfer" : " transfers");
+          (estimate.flowCount === 1 ? "\u00a0transfer" : "\u00a0transfers");
     byId("apy-return-label").textContent = funded
       ? "Money-weighted return"
       : "Period return";

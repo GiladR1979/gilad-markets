@@ -138,3 +138,148 @@ def test_tag_with_no_rollout_is_pending():
     data = build([row], "Tagged release", None, totals, {}, 200)
     assert data["methodSince"] is None
     assert not data["deals"][0]["method"]
+
+
+def test_publish_skips_unchanged_provisional_marks_within_six_hours(monkeypatch):
+    import base64
+    import json
+    from tools import publish
+
+    old_doc = {
+        "version": 1,
+        "checked": 1000,
+        "deals": [],
+        "provisional": [
+            {
+                "market": "Open market",
+                "markedAt": 1000,
+                "pnl": -5000,
+                "priceRule": {"outcome": "yes", "entry": 0.5, "mark": 0.005},
+            }
+        ],
+    }
+    encoded = base64.b64encode((json.dumps(old_doc) + "\n").encode()).decode("ascii")
+    writes = []
+
+    def fake_github(gh, endpoint, *, body=None, method="PUT"):
+        if body is None:
+            return {"encoding": "base64", "content": encoded, "sha": "abc"}
+        writes.append(body)
+        return {"commit": {"sha": "def"}}
+
+    current_new = {
+        **old_doc,
+        "checked": 1900,
+        "provisional": [{**old_doc["provisional"][0], "markedAt": 1900}],
+    }
+    monkeypatch.setattr(publish, "github", fake_github)
+    monkeypatch.setattr(publish, "snapshot", lambda *_: current_new)
+    publish.refresh("ledger", "owner/repo", "gh")
+    assert writes == []
+
+    # Changing provisional P&L or crossing 6 hours triggers a publish.
+    changed_new = {
+        **old_doc,
+        "checked": 1900,
+        "provisional": [{**old_doc["provisional"][0], "markedAt": 1900, "pnl": -5100}],
+    }
+    monkeypatch.setattr(publish, "snapshot", lambda *_: changed_new)
+    monkeypatch.setattr(publish, "publish_json", lambda *a: writes.append(a))
+    publish.refresh("ledger", "owner/repo", "gh")
+    assert len(writes) == 1
+
+    # Quiet period >= 6 hours also refreshes even with identical provisional mark.
+    stale_new = {
+        **old_doc,
+        "checked": 1000 + 6 * 3600,
+        "provisional": [{**old_doc["provisional"][0], "markedAt": 1000 + 6 * 3600}],
+    }
+    monkeypatch.setattr(publish, "snapshot", lambda *_: stale_new)
+    publish.refresh("ledger", "owner/repo", "gh")
+    assert len(writes) == 2
+
+
+def test_snapshot_bumps_checked_for_bounded_positive_clock_skew(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    from types import SimpleNamespace
+    from tools import snapshot as snap
+
+    ledger = tmp_path / "ledger.sqlite3"
+    with sqlite3.connect(ledger) as db:
+        db.executescript("""
+            CREATE TABLE rn2_meta(key, body);
+            CREATE TABLE rn2_release_history(activation_id, body);
+            CREATE TABLE rn2_actions(action_id, prepared_at, action, snapshot);
+            CREATE TABLE rn2_orders(order_id, action_id, condition);
+            CREATE TABLE rn2_executions(order_id, body);
+            CREATE TABLE rn2_pairs(pair_id, body);
+        """)
+        rel = {
+            "activation_id": "1",
+            "wallet": "0x" + "a" * 40,
+            "manifest": {"source_commit": "a" * 40, "artifact_id": "rn2-x-20261101-deadbeef", "created_at": 100},
+        }
+        db.execute("INSERT INTO rn2_meta VALUES ('api_first_rewrite_activation', ?)", (json.dumps(rel),))
+        db.execute("INSERT INTO rn2_release_history VALUES ('1', ?)", (json.dumps(rel),))
+
+    orig_is_file = snap.Path.is_file
+    monkeypatch.setattr(
+        snap.Path,
+        "is_file",
+        lambda self: False if ".local" in self.parts else orig_is_file(self),
+    )
+    monkeypatch.setattr(snap, "release_tags", lambda *a: [("Successful8", "a" * 40)])
+    monkeypatch.setattr(snap.time, "time", lambda: 1000.0)
+    row = {
+        "proxy_wallet": "0x" + "a" * 40,
+        "condition_id": "0x" + "b" * 64,
+        "token_id": "tok1",
+        "opposite_token_id": "tok2",
+        "outcome": "Yes",
+        "outcome_index": 0,
+        "title": "Skew market",
+        "status": "CLOSED",
+        "total_size": Decimal("5"),
+        "current_size": Decimal("0"),
+        "avg_price": Decimal("0.5"),
+        "entry_cost_usdc": Decimal("2.5"),
+        "entry_fees_usdc": Decimal("0"),
+        "total_cost_usdc": Decimal("0"),
+        "realized_pnl": Decimal("1"),
+        "first_entry_at": 950,
+        "last_event_at": 1015,
+    }
+    monkeypatch.setattr(snap, "fetch_positions", lambda w, state: [row] if state == "CLOSED" else [])
+    monkeypatch.setattr("tools.deal_history.activity_by_market", lambda *a: {})
+
+    def fake_populate(jobs, *a, **kw):
+        for _, deal, _ in jobs:
+            deal["history"] = {"opened": 950, "openingEquity": {"at": 940, "value": 10000}, "segments": [], "coverage": "close", "mood": "smooth"}
+
+    monkeypatch.setattr("tools.deal_history.populate", fake_populate)
+    monkeypatch.setattr("tools.settlement.lookup", lambda *a, **kw: {})
+    monkeypatch.setattr("tools.opening_equity.attach_opening_equity", lambda *a, **kw: None)
+    seen_funding_args = []
+
+    def fake_funding(wallet, checked, last_close, cache_file):
+        seen_funding_args.append((checked, last_close))
+        assert last_close <= checked
+        return []
+
+    monkeypatch.setattr("tools.bankroll_flows.funding_for_period", fake_funding)
+    result = snap.snapshot(ledger, "owner/repo", "gh", price_cache=tmp_path / "pc")
+    assert result["checked"] == 1015
+    assert result["deals"][0]["closed"] == 1015
+    assert seen_funding_args == [(1015, 1015)]
+    assert result["releaseScopes"] == [
+        {
+            "tag": "Successful8",
+            "label": "Successful8",
+            "family": "X",
+            "since": 100,
+            "live": False,
+            "commit": "a" * 12,
+            "openMarkets": 0,
+        }
+    ]

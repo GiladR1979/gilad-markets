@@ -8,6 +8,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from http.client import HTTPException
 from urllib.error import URLError
 
 if __package__:
@@ -37,22 +38,35 @@ def confirm(condition, book, markets):
     status = market.get("umaResolutionStatus")
     if status and status != "resolved":
         return None
-    ids = json.loads(market["clobTokenIds"])
-    prices = list(map(Decimal, json.loads(market["outcomePrices"])))
-    if len(ids) != 2 or len(set(ids)) != 2 or len(prices) != 2:
+    raw_ids = market.get("clobTokenIds")
+    raw_prices = market.get("outcomePrices")
+    if not isinstance(raw_ids, str) or not isinstance(raw_prices, str):
+        return None
+    try:
+        ids = json.loads(raw_ids)
+        prices = list(map(Decimal, json.loads(raw_prices)))
+    except (TypeError, ValueError, ArithmeticError):
+        return None
+    if not isinstance(ids, list) or len(ids) != 2 or len(set(ids)) != 2 or len(prices) != 2:
         return None
     payouts = dict(zip(ids, prices, strict=True))
-    tokens = book["tokens"]
-    if len(tokens) != 2 or {t["token_id"] for t in tokens} != set(ids):
+    tokens = book.get("tokens")
+    if not isinstance(tokens, list) or len(tokens) != 2 or {t.get("token_id") for t in tokens} != set(ids):
         return None
-    if any(Decimal(str(t["price"])) != payouts[t["token_id"]] for t in tokens):
+    try:
+        if any(Decimal(str(t["price"])) != payouts[t["token_id"]] for t in tokens):
+            return None
+    except (TypeError, ValueError, ArithmeticError, KeyError):
         return None
     if sorted(prices) == [0, 1]:
-        if any(t["winner"] is not (payouts[t["token_id"]] == 1) for t in tokens):
+        if any(t.get("winner") is not (payouts[t["token_id"]] == 1) for t in tokens):
             return None
     elif prices != [Decimal("0.5")] * 2 or status != "resolved":
         return None
-    stamp = datetime.fromisoformat(market["closedTime"])
+    try:
+        stamp = datetime.fromisoformat(market["closedTime"])
+    except (TypeError, ValueError):
+        return None
     if stamp.utcoffset() is None:
         return None
     return Settlement(int(stamp.timestamp()), payouts)
@@ -86,7 +100,7 @@ def lookup(rows, dust, *, activity=None, cache_path=None):
                 "https://gamma-api.polymarket.com/markets",
                 {"condition_ids": condition, "closed": "true"},
             )
-        except (URLError, TimeoutError, ConnectionError):
+        except (URLError, TimeoutError, ConnectionError, HTTPException):
             if condition in required:
                 raise
             # Optional historical timing can fall back to verified wallet activity.

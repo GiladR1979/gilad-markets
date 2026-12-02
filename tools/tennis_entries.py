@@ -81,7 +81,11 @@ def tennis_entries(directory, wallet, tags, includes):
     for condition, token, quantity, decided, committed in rows:
         if type(quantity) is not int or quantity <= 0 or not condition or not token:
             raise ValueError("Invalid Challenger fill")
-        if decided is None or not 0 < decided <= committed:
+        if (
+            type(decided) not in (int, float)
+            or type(committed) not in (int, float)
+            or not 0 < decided <= committed
+        ):
             raise ValueError("Invalid Challenger decision time")
         key = condition, token
         sizes[key] += quantity

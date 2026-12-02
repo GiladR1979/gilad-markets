@@ -14,16 +14,46 @@ const preciseCloseTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "full",
   timeStyle: "long",
 });
+const shortDayFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+const shortDayTimeFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 const day = 86400;
 const pageSize = 10;
+
 let data,
   results = [],
+  eras = [],
+  activeScope = "all",
   days = 0,
+  windowEnd = null,
   page = 0,
   scoped = [],
   visible = [];
 let inspection = null,
-  activePoint = 0;
+  activePoint = 0,
+  hoveredEra = null,
+  dragState = null,
+  scrubberDrag = null,
+  wheelApyTimer = null;
+
+const fixedEraColors = {
+  OddsBot: "#0f766e",
+  ShimonTennis: "#4f46e5",
+  Successful8: "#2563eb",
+  Successful7: "#b45309",
+  Successful6: "#7c3aed",
+  Successful5: "#c2410c",
+  Successful4: "#4d7c0f",
+};
+const fallbackEraColors = ["#0369a1", "#be123c", "#0f766e", "#6d28d9"];
 
 const iconPaths = {
   wallet:
@@ -56,6 +86,8 @@ for (const slot of document.querySelectorAll("[data-icon]")) {
   );
   svg("path", { d: iconPaths[slot.dataset.icon] }, icon);
 }
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const signClass = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
 function cash(units) {
   const x = Math.abs(units) / data.unit;
@@ -85,93 +117,646 @@ function setMoney(id, amount) {
 const sum = (rows) => rows.reduce((total, r) => total + r.pnl, 0);
 const endpointTime = (row) => row.markedAt ?? row.closed;
 const resultTime = (row) => row.crashAt ?? endpointTime(row);
+
+function eraColor(tag, index = 0) {
+  return (
+    fixedEraColors[tag] ?? fallbackEraColors[index % fallbackEraColors.length]
+  );
+}
+
+function compactTagName(tag) {
+  const m = /^Successful(\d+)$/.exec(tag);
+  if (m) return "S" + m[1];
+  if (tag === "ShimonTennis") return "Tennis";
+  return tag;
+}
+
+function normalizedEras() {
+  const rawScopes =
+    data.releaseScopes?.length > 0
+      ? data.releaseScopes
+      : [...new Set(results.map((r) => r.releaseTag).filter(Boolean))].map(
+          (tag) => ({ tag, openMarkets: 0 }),
+        );
+  const byTag = new Map();
+  for (const r of results) {
+    if (!r.releaseTag) continue;
+    let list = byTag.get(r.releaseTag);
+    if (!list) {
+      list = [];
+      byTag.set(r.releaseTag, list);
+    }
+    list.push(r);
+  }
+  const items = rawScopes.map((entry, idx) => {
+    const deals = byTag.get(entry.tag) ?? [];
+    const inferredSince = deals.length
+      ? Math.min(...deals.map((d) => d.history?.opened ?? endpointTime(d)))
+      : entry.tag === data.tag && data.methodSince != null
+        ? data.methodSince
+        : null;
+    const since = Number.isFinite(entry.since) ? entry.since : inferredSince;
+    return {
+      tag: entry.tag,
+      label: entry.label ?? entry.tag,
+      family: entry.family ?? "",
+      since,
+      until: null,
+      live: Boolean(entry.live),
+      commit: entry.commit ?? "",
+      openMarkets: entry.openMarkets ?? 0,
+      color: eraColor(entry.tag, idx),
+      deals,
+      pnl: sum(deals),
+    };
+  });
+  items.sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
+  for (let i = 0; i < items.length; i++) {
+    const current = items[i];
+    if (current.since == null) continue;
+    for (let j = i + 1; j < items.length; j++) {
+      if (items[j].since != null && items[j].since > current.since) {
+        current.until = items[j].since;
+        break;
+      }
+    }
+  }
+  return items;
+}
+
+function eraByTag(tag) {
+  return eras.find((e) => e.tag === tag) ?? null;
+}
+
+function eraAtTimestamp(t) {
+  let match = null;
+  for (const era of eras) {
+    if (era.since != null && era.since <= t) match = era;
+  }
+  return match;
+}
+
+function activeOpenMarkets() {
+  if (activeScope === "all" || activeScope === "verified") return 0;
+  return eraByTag(activeScope)?.openMarkets ?? 0;
+}
+
 function openMarketLabel(tag) {
-  const count = data.releaseScopes?.find((scope) => scope.tag === tag)?.openMarkets;
+  const count = eraByTag(tag)?.openMarkets ?? 0;
   return count ? ` · ${count} open market${count === 1 ? "" : "s"}` : "";
 }
+
+function scopeDisplayName(scopeValue = activeScope) {
+  if (scopeValue === "all") return "Entire account";
+  if (scopeValue === "verified") return "All bots";
+  return eraByTag(scopeValue)?.label ?? scopeValue;
+}
+
+function featuredEra() {
+  return (
+    eras.find((e) => e.live) ??
+    eraByTag(data.tag) ??
+    eras[eras.length - 1] ??
+    null
+  );
+}
+
 function updateSummary() {
-  const latest = results.filter((r) => r.method);
+  const featured = featuredEra();
+  const featuredDeals = featured
+    ? featured.deals
+    : results.filter((r) => r.method);
   const marked = data.provisional ?? [];
   byId("ruleSummary").textContent = marked.length
     ? "Includes " + cash(sum(marked)) + " in provisional losses"
     : "All account activity";
   setMoney("total", sum(results));
-  setMoney("latest", sum(latest));
-  if (data.methodSince === null) byId("latest").textContent = "Pending";
-  byId("methodName").textContent = data.tag;
-  const scope = byId("scope");
-  const selection = scope.value;
-  scope.querySelector('[value="method"]').textContent = "Tag · " + data.tag;
-  for (const option of scope.querySelectorAll("[data-prior-tag]")) option.remove();
-  const tags = data.releaseScopes?.map((entry) => entry.tag) ?? results.map((r) => r.releaseTag);
-  const priorTags = [...new Set(tags)].filter((tag) => tag && tag !== data.tag);
-  for (const tag of priorTags) {
-    const option = new Option("Tag · " + tag, tag);
-    option.dataset.priorTag = "";
-    scope.add(option);
+
+  const heading = byId("latestHeading");
+  const badge = byId("liveBadge");
+  const latestCard = byId("latestCard");
+  heading.textContent = featured?.live ? "Live bot P&L" : "Latest bot P&L";
+  badge.hidden = !featured?.live;
+  latestCard.classList.toggle("interactive", Boolean(featured));
+  if (featured) {
+    latestCard.tabIndex = 0;
+    latestCard.setAttribute("role", "button");
+    latestCard.setAttribute(
+      "aria-label",
+      `${heading.textContent}: ${featured.label}. Click to focus this bot version.`,
+    );
+  } else {
+    latestCard.removeAttribute("tabindex");
+    latestCard.removeAttribute("role");
   }
-  if ([...scope.options].some((option) => option.value === selection))
-    scope.value = selection;
+
+  const isPendingPrimary =
+    (!featured || featured.tag === data.tag) && data.methodSince === null;
+  if (isPendingPrimary) {
+    const latestEl = byId("latest");
+    latestEl.textContent = "Pending";
+    latestEl.classList.remove("pos", "neg");
+  } else {
+    setMoney("latest", sum(featuredDeals));
+  }
+
+  const label = featured ? featured.label : data.tag;
+  const family = featured?.family ? ` · ${featured.family}` : "";
+  byId("methodName").textContent = label + family;
   byId("methodCount").textContent =
-    latest.length + (latest.length === 1 ? " deal" : " deals") + openMarketLabel(data.tag);
+    featuredDeals.length +
+    (featuredDeals.length === 1 ? " deal" : " deals") +
+    openMarketLabel(featured?.tag ?? data.tag);
+
   byId("count").textContent = results.length.toLocaleString("en-US");
-  if (data.deals.length)
+  if (data.deals.length) {
+    const earliest = Math.min(...data.deals.map((d) => d.closed));
     byId("firstClose").textContent =
-      "First close · " +
-      localCloseTime.format(data.deals[data.deals.length - 1].closed * 1000);
+      "First close · " + localCloseTime.format(earliest * 1000);
+  } else {
+    byId("firstClose").textContent = "Includes dust and settled holdings";
+  }
   byId("updated").textContent =
     "Snapshot · " +
     dateAt(data.checked, { dateStyle: "medium", timeStyle: "short" }) +
     " UTC";
+  const commitTag = data.commit ? ` (${data.commit.slice(0, 7)})` : "";
   byId("methodNotes").textContent =
     data.methodSince === null
       ? data.tag +
-        " (" +
-        data.commit.slice(0, 7) +
-        ") is waiting for its first deployment. Trades stay in the preceding period until that deployment."
+        commitTag +
+        " is waiting for its first deployment. Trades stay in the preceding period until that deployment."
       : data.tag +
-        " (" +
-        data.commit.slice(0, 7) +
-        ") began a release period on " +
+        commitTag +
+        " began on " +
         dateAt(data.methodSince, { dateStyle: "medium", timeStyle: "short" }) +
-        " UTC. Untagged follow-up commits count toward the same tag on that worker.";
+        " UTC.";
 }
 
-function renderOutcomes(rows) {
+function renderScopeBar() {
+  const bar = byId("scopeBar");
+  bar.replaceChildren();
+  const makeChip = (value, label, countText, { color, live } = {}) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "scope-chip";
+    btn.dataset.scope = value;
+    btn.setAttribute("aria-pressed", String(activeScope === value));
+    if (color) btn.style.setProperty("--era-color", color);
+    if (color) {
+      const dot = span("span", "chip-dot", "");
+      dot.setAttribute("aria-hidden", "true");
+      btn.append(dot);
+    }
+    btn.append(span("span", "", label));
+    if (live) btn.append(span("span", "live-tag", "LIVE"));
+    if (countText) btn.append(span("span", "chip-count", countText));
+    btn.addEventListener("click", () => {
+      const target =
+        activeScope === value && value !== "all" ? "all" : value;
+      setScope(target, { autoFrame: true });
+    });
+    btn.addEventListener("pointerenter", () => {
+      if (color) highlightEra(value);
+    });
+    btn.addEventListener("pointerleave", () => {
+      if (hoveredEra === value) highlightEra(null);
+    });
+    return btn;
+  };
+
+  bar.append(
+    makeChip("all", "Entire account", String(results.length)),
+    makeChip(
+      "verified",
+      "All bots",
+      String(results.filter((r) => r.verified).length),
+    ),
+  );
+  if (eras.length) {
+    const sep = span("span", "scope-sep", "");
+    sep.setAttribute("aria-hidden", "true");
+    bar.append(sep);
+    for (const era of [...eras].reverse()) {
+      const countParts = [];
+      if (era.deals.length || !era.openMarkets) countParts.push(String(era.deals.length));
+      if (era.openMarkets) countParts.push(`${era.openMarkets} open`);
+      bar.append(
+        makeChip(era.tag, era.label, countParts.join(" · "), {
+          color: era.color,
+          live: era.live,
+        }),
+      );
+    }
+  }
+}
+
+function updateVersionMeta() {
+  const el = byId("versionMeta");
+  if (activeScope === "all") {
+    el.hidden = true;
+    return;
+  }
+  if (activeScope === "verified") {
+    el.textContent = "Ledger-matched across all bot versions";
+    el.hidden = false;
+    return;
+  }
+  const era = eraByTag(activeScope);
+  if (!era) {
+    el.hidden = true;
+    return;
+  }
+  el.replaceChildren();
+  if (era.live) {
+    const dot = span("span", "live-dot", "");
+    dot.setAttribute("aria-hidden", "true");
+    el.append(dot);
+  }
+  const parts = [];
+  if (era.family) parts.push(era.family);
+  if (era.since != null)
+    parts.push("Since " + shortDayFormat.format(era.since * 1000));
+  if (era.commit) parts.push(era.commit.slice(0, 7));
+  if (era.openMarkets)
+    parts.push(`${era.openMarkets} open`);
+  el.append(document.createTextNode(parts.join(" · ") || era.label));
+  el.hidden = false;
+}
+
+function getTimelineBounds() {
+  const maxTs = Math.max(data.checked, ...results.map(endpointTime));
+  const pool = scoped.length ? scoped : results;
+  const times = pool.map(endpointTime);
+  for (const r of pool) {
+    if (r.history?.opened) times.push(r.history.opened);
+  }
+  for (const era of eras) {
+    if (
+      era.since != null &&
+      (activeScope === "all" ||
+        activeScope === "verified" ||
+        era.tag === activeScope)
+    )
+      times.push(era.since);
+  }
+  const minTs = times.length ? Math.min(...times) : maxTs - 7 * day;
+  return { minTs: Math.min(minTs, maxTs - day), maxTs };
+}
+
+function getWindow() {
+  const bounds = getTimelineBounds();
+  if (!days) {
+    return {
+      start: -Infinity,
+      end: bounds.maxTs,
+      span: 0,
+      minEnd: bounds.maxTs,
+      maxEnd: bounds.maxTs,
+      isLatest: true,
+      bounds,
+    };
+  }
+  const spanSec = days * day;
+  const minEnd = Math.min(bounds.maxTs, bounds.minTs + spanSec);
+  const end = clamp(windowEnd ?? bounds.maxTs, minEnd, bounds.maxTs);
+  return {
+    start: end - spanSec,
+    end,
+    span: spanSec,
+    minEnd,
+    maxEnd: bounds.maxTs,
+    isLatest: bounds.maxTs - end < 60,
+    bounds,
+  };
+}
+
+function setWindowEnd(nextEnd, { updateApyNow = true } = {}) {
+  const win = getWindow();
+  if (!days) return;
+  windowEnd = clamp(nextEnd, win.minEnd, win.maxEnd);
+  if (win.maxEnd - windowEnd < 60) windowEnd = null;
+  draw();
+  if (updateApyNow) updateApy();
+}
+
+function renderOutcomes(rows, win) {
   const won = rows.filter((r) => r.pnl > 0).length;
   const lost = rows.filter((r) => r.pnl < 0).length;
-  const win = rows.length ? (100 * won) / rows.length : 0;
+  const winPct = rows.length ? (100 * won) / rows.length : 0;
   const lossEnd = rows.length ? (100 * (lost + won)) / rows.length : 0;
-  byId("outcomePeriod").textContent = days
-    ? "Past " + days + " days"
-    : "All time";
-  byId("winRate").textContent = rows.length ? Math.round(win) + "%" : "—";
+  let periodText = "All time";
+  if (days) {
+    periodText = win.isLatest
+      ? `Past ${days === 1 ? "24 hours" : days + " days"}`
+      : `${shortDayFormat.format(win.start * 1000)} – ${shortDayFormat.format(win.end * 1000)} (${days}D)`;
+  }
+  byId("outcomePeriod").textContent = periodText;
+  byId("winRate").textContent = rows.length ? Math.round(winPct) + "%" : "—";
   byId("wins").textContent = won;
   byId("losses").textContent = lost;
   byId("flats").textContent = rows.length - lost - won;
   byId("ring").style.background = rows.length
-    ? `conic-gradient(#32745a 0 ${win}%, #c48267 ${win}% ${lossEnd}%, #c4caba ${lossEnd}% 100%)`
+    ? `conic-gradient(#32745a 0 ${winPct}%, #c48267 ${winPct}% ${lossEnd}%, #c4caba ${lossEnd}% 100%)`
     : "#dfe4da";
+}
+
+function renderWindowNav(win) {
+  const nav = byId("windowNav");
+  if (!days) {
+    nav.hidden = true;
+    return;
+  }
+  nav.hidden = false;
+  const fmt = days <= 3 ? shortDayTimeFormat : shortDayFormat;
+  byId("windowLabel").textContent = `${fmt.format(win.start * 1000)} – ${fmt.format(win.end * 1000)}`;
+  byId("panLeft").disabled = win.end <= win.minEnd + 1;
+  byId("panRight").disabled = win.isLatest;
+  byId("panLatest").hidden = win.isLatest;
+
+  const { minTs, maxTs } = win.bounds;
+  const totalSpan = Math.max(1, maxTs - minTs);
+  const erasEl = byId("scrubberEras");
+  erasEl.replaceChildren();
+  for (const era of eras) {
+    if (era.since == null) continue;
+    const s = clamp(era.since, minTs, maxTs);
+    const u = clamp(era.until ?? maxTs, s, maxTs);
+    if (u <= s) continue;
+    const seg = span("span", "scrubber-era", "");
+    seg.style.left = ((s - minTs) / totalSpan) * 100 + "%";
+    seg.style.width = ((u - s) / totalSpan) * 100 + "%";
+    seg.style.background = era.color;
+    erasEl.append(seg);
+  }
+  const thumb = byId("scrubberThumb");
+  const leftFrac = clamp((win.start - minTs) / totalSpan, 0, 1);
+  const rightFrac = clamp((win.end - minTs) / totalSpan, 0, 1);
+  thumb.style.left = leftFrac * 100 + "%";
+  thumb.style.width = Math.max(3, (rightFrac - leftFrac) * 100) + "%";
+
+  const scrubber = byId("scrubber");
+  scrubber.setAttribute("aria-valuemin", String(Math.round(win.minEnd)));
+  scrubber.setAttribute("aria-valuemax", String(Math.round(win.maxEnd)));
+  scrubber.setAttribute("aria-valuenow", String(Math.round(win.end)));
+  scrubber.setAttribute("aria-valuetext", byId("windowLabel").textContent);
+}
+
+function highlightEra(tag) {
+  hoveredEra = tag;
+  for (const node of byId("plot").querySelectorAll("[data-era]")) {
+    node.classList.toggle("hovered", Boolean(tag) && node.dataset.era === tag);
+  }
+}
+
+function showEraTip(era, px) {
+  const tip = byId("tip");
+  const count = era.deals.length;
+  const open = era.openMarkets
+    ? ` · ${era.openMarkets} open`
+    : "";
+  const live = era.live ? "LIVE · " : "";
+  const family = era.family ? `${era.family} · ` : "";
+  tip.style.left = "0px";
+  tip.textContent = `${live}${era.label} · ${family}${cash(era.pnl)} (${count} ${count === 1 ? "deal" : "deals"}${open})`;
+  tip.hidden = false;
+  const plotW = byId("plot").getBoundingClientRect().width;
+  tip.style.left =
+    Math.max(4, Math.min(plotW - tip.offsetWidth - 4, px - tip.offsetWidth / 2)) +
+    "px";
+  tip.style.top = "30px";
+}
+
+function layoutAndDrawEraTags(plot, visibleEras, { start, end, left, right, top, bottom, x }) {
+  if (!visibleEras.length) return;
+  const laneG = svg("g", { class: "era-annotations" }, plot);
+  const defs = plot.querySelector("defs") ?? svg("defs", {}, plot);
+  const clipId = "plot-era-clip";
+  const clip = svg("clipPath", { id: clipId }, defs);
+  svg("rect", { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }, clip);
+  const bandsG = svg("g", { "clip-path": `url(#${clipId})` }, laneG);
+
+  const candidates = [];
+  for (const era of visibleEras) {
+    if (era.since == null) continue;
+    const x1 = clamp(x(Math.max(start, era.since)), left, right);
+    const x2 = clamp(x(Math.min(end, era.until ?? end)), left, right);
+    const selected = activeScope === era.tag;
+    const hovered = hoveredEra === era.tag;
+    const stateCls = (selected ? " active" : "") + (hovered ? " hovered" : "");
+    if (x2 > x1) {
+      svg(
+        "rect",
+        {
+          class: "era-band" + stateCls,
+          "data-era": era.tag,
+          x: x1,
+          y: top,
+          width: x2 - x1,
+          height: bottom - top,
+          fill: era.color,
+        },
+        bandsG,
+      );
+      svg(
+        "line",
+        {
+          class: "era-rail" + stateCls,
+          "data-era": era.tag,
+          x1,
+          x2,
+          y1: top,
+          y2: top,
+          stroke: era.color,
+        },
+        bandsG,
+      );
+    }
+    const inWindowStart = era.since >= start && era.since <= end;
+    if (inWindowStart) {
+      const px = x(era.since);
+      svg(
+        "line",
+        {
+          class: "era-guide" + stateCls,
+          "data-era": era.tag,
+          x1: px,
+          x2: px,
+          y1: top,
+          y2: bottom,
+          stroke: era.color,
+          "stroke-dasharray": "3 3",
+        },
+        laneG,
+      );
+      svg(
+        "circle",
+        {
+          cx: px,
+          cy: top,
+          r: selected || hovered ? 3.8 : 2.8,
+          fill: era.color,
+          stroke: "#fffefa",
+          "stroke-width": 1.2,
+        },
+        laneG,
+      );
+      candidates.push({ era, anchorX: px, continuation: false });
+    } else if (days > 0 && era.since < start && (!era.until || era.until > start)) {
+      candidates.push({ era, anchorX: left, continuation: true });
+    }
+  }
+
+  if (!candidates.length) return;
+  candidates.sort((a, b) => a.anchorX - b.anchorX);
+  const avail = right - left;
+  const fullEst = candidates.reduce((acc, c) => acc + c.era.label.length * 6.4 + 26, 0);
+  const compact = fullEst > avail * 0.88;
+
+  const pillH = 20;
+  const pillY = 3;
+  const minGap = 4;
+  const placed = [];
+  let rightCursor = right;
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const c = candidates[i];
+    const baseText = compact ? compactTagName(c.era.label) : c.era.label;
+    const text = (c.continuation ? "← " : "") + baseText;
+    const extraDot = c.era.live ? 10 : 0;
+    const pw = Math.ceil(text.length * 6.3 + 16 + extraDot);
+    const idealLeft = c.continuation ? left : c.anchorX - pw / 2;
+    const px = Math.min(idealLeft, rightCursor - pw);
+    const clampedX = Math.max(left, px);
+    if (clampedX + pw > rightCursor + 0.5) continue;
+    placed.push({ ...c, text, pw, px: clampedX });
+    rightCursor = clampedX - minGap;
+  }
+
+  for (const item of placed.reverse()) {
+    const { era, anchorX, px, pw, text } = item;
+    const selected = activeScope === era.tag;
+    const hovered = hoveredEra === era.tag;
+    const stateCls = (selected ? " active" : "") + (hovered ? " hovered" : "");
+    const cx = px + pw / 2;
+    if (Math.abs(cx - anchorX) > 3 && !item.continuation) {
+      svg(
+        "path",
+        {
+          class: "era-leader" + stateCls,
+          "data-era": era.tag,
+          d: `M${cx} ${pillY + pillH} L${anchorX} ${top}`,
+          fill: "none",
+          stroke: era.color,
+          "stroke-width": 1,
+        },
+        laneG,
+      );
+    }
+    const g = svg(
+      "g",
+      {
+        class: "era-pill" + stateCls,
+        "data-era": era.tag,
+        style: `--pill-color:${era.color}`,
+        tabindex: "0",
+        role: "button",
+        "aria-pressed": String(selected),
+        "aria-label": `${era.label}${era.live ? " (Live)" : ""}. Click to filter by this bot version.`,
+      },
+      laneG,
+    );
+    svg(
+      "rect",
+      {
+        x: px,
+        y: pillY,
+        width: pw,
+        height: pillH,
+        rx: 10,
+        "stroke-width": selected ? 1.5 : 1.15,
+      },
+      g,
+    );
+    let textX = px + pw / 2;
+    if (era.live) {
+      svg(
+        "circle",
+        {
+          class: "era-pill-live",
+          cx: px + 10,
+          cy: pillY + pillH / 2,
+          r: 3.2,
+        },
+        g,
+      );
+      textX += 5;
+    }
+    svg(
+      "text",
+      {
+        x: textX,
+        y: pillY + 13.5,
+        "text-anchor": "middle",
+      },
+      g,
+      text,
+    );
+    g.addEventListener("pointerdown", (e) => e.stopPropagation());
+    g.addEventListener("pointerenter", () => {
+      if (inspection) inspection.marker.setAttribute("visibility", "hidden");
+      highlightEra(era.tag);
+      showEraTip(era, cx);
+    });
+    g.addEventListener("pointerleave", () => {
+      if (hoveredEra === era.tag) {
+        highlightEra(null);
+        hideTip();
+      }
+    });
+    g.addEventListener("click", (e) => {
+      e.stopPropagation();
+      highlightEra(null);
+      byId("tip").hidden = true;
+      setScope(activeScope === era.tag ? "all" : era.tag, { autoFrame: true });
+    });
+    g.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      highlightEra(null);
+      byId("tip").hidden = true;
+      setScope(activeScope === era.tag ? "all" : era.tag, { autoFrame: true });
+    });
+  }
 }
 
 function draw() {
   if (!data) return;
   const plot = byId("plot");
-  byId("tip").hidden = true;
+  if (!hoveredEra) byId("tip").hidden = true;
   inspection = null;
-  const end = data.checked;
+  const win = getWindow();
+  renderWindowNav(win);
   const { points: bookings, total, contributing } = performanceSeries(
     scoped,
-    days ? end - days * day : -Infinity,
-    end,
+    days ? win.start : -Infinity,
+    win.end,
   );
   const start = days
-    ? end - days * day
+    ? win.start
     : bookings.length
       ? bookings[0].t - 1
-      : end - day;
-  renderOutcomes(contributing);
-  byId("windowResult").textContent = "Period P&L  " + cash(total);
+      : win.end - day;
+  const end = win.end;
+  renderOutcomes(contributing, win);
+  const windowEl = byId("windowResult");
+  windowEl.textContent = "Period P&L  " + cash(total);
+  windowEl.classList.remove("pos", "neg");
+  if (signClass(total)) windowEl.classList.add(signClass(total));
+  const neg = total < 0;
+  const lineKey = document.querySelector(".line-key");
+  if (lineKey) lineKey.style.background = neg ? "#a44636" : "#367456";
+
+  plot.classList.toggle("pannable", days > 0);
   const w = Math.round(plot.getBoundingClientRect().width),
     h = Math.round(plot.getBoundingClientRect().height);
   if (w < 1 || h < 1) return;
@@ -181,20 +766,41 @@ function draw() {
     "aria-label",
     `Cumulative profit. ${contributing.length} deals, period P&L ${cash(total)}. Use arrow keys to inspect dates.`,
   );
+
+  const visibleEras = eras.filter((era) => {
+    if (era.since == null) return false;
+    if (activeScope !== "all" && activeScope !== "verified" && era.tag !== activeScope)
+      return false;
+    return era.since <= end && (era.until == null || era.until >= start);
+  });
+
   if (!bookings.length) {
+    const openCount = activeOpenMarkets();
     svg(
       "text",
       { x: w / 2, y: h / 2, "text-anchor": "middle", class: "empty-chart" },
       plot,
-      "No deals in this period",
+      !days && openCount > 0
+        ? `No closed deals yet · ${openCount} open market${openCount === 1 ? "" : "s"}`
+        : "No deals in this period",
     );
     return;
   }
-  const left = 46,
-    right = w - 9,
-    top = 12,
-    bottom = h - 27;
-  const points = [{ t: start, v: 0 }, ...bookings];
+
+  const tagsByTime = new Map();
+  for (const deal of contributing) {
+    const t = endpointTime(deal);
+    if (deal.releaseTag && !tagsByTime.has(t)) tagsByTime.set(t, deal.releaseTag);
+    if (deal.crashAt != null && !tagsByTime.has(deal.crashAt) && deal.releaseTag)
+      tagsByTime.set(deal.crashAt, deal.releaseTag);
+  }
+  const points = [
+    { t: start, v: 0, tag: eraAtTimestamp(start)?.tag ?? null },
+    ...bookings.map((p) => ({
+      ...p,
+      tag: tagsByTime.get(p.t) ?? eraAtTimestamp(p.t)?.tag ?? null,
+    })),
+  ];
   const values = points.map((p) => p.v / data.unit);
   const min = Math.min(0, ...values),
     max = Math.max(0, ...values);
@@ -203,10 +809,24 @@ function draw() {
   const step = [1, 2, 2.5, 5, 10].find((n) => n >= rough / power) * power;
   const low = min === max ? -step : Math.floor(min / step) * step;
   const high = min === max ? step : Math.ceil(max / step) * step;
+  const yTicks = [];
+  for (let v = low, i = 0; v <= high + step / 100 && i < 12; v += step, i++) {
+    const labelText =
+      (v < -1e-8 ? "−" : "") +
+      "$" +
+      Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    yTicks.push({ v, labelText });
+  }
+  const maxLabelLen = Math.max(...yTicks.map((t) => t.labelText.length), 4);
+  const left = Math.max(46, Math.ceil(maxLabelLen * 7.4 + 14)),
+    right = w - 9,
+    top = visibleEras.length ? 36 : 12,
+    bottom = h - 27;
   const x = (t) =>
     left + ((right - left) * (t - start)) / Math.max(1, end - start);
   const y = (v) =>
     bottom - ((bottom - top) * (v / data.unit - low)) / (high - low);
+
   const defs = svg("defs", {}, plot),
     grad = svg(
       "linearGradient",
@@ -220,19 +840,30 @@ function draw() {
       },
       defs,
     );
+  const washColor = neg ? "#c46250" : "#62a280";
   svg(
     "stop",
-    { offset: "0%", "stop-color": "#62a280", "stop-opacity": 0.23 },
+    { offset: "0%", "stop-color": washColor, "stop-opacity": 0.23 },
     grad,
   );
   svg(
     "stop",
-    { offset: "100%", "stop-color": "#62a280", "stop-opacity": 0.025 },
+    { offset: "100%", "stop-color": washColor, "stop-opacity": 0.025 },
     grad,
   );
-  for (let v = low, i = 0; v <= high + step / 100 && i < 12; v += step, i++) {
-    const py = y(v * data.unit),
-      label = Number(Math.abs(v).toFixed(2));
+
+  layoutAndDrawEraTags(plot, visibleEras, {
+    start,
+    end,
+    left,
+    right,
+    top,
+    bottom,
+    x,
+  });
+
+  for (const { v, labelText } of yTicks) {
+    const py = y(v * data.unit);
     svg(
       "line",
       {
@@ -249,7 +880,7 @@ function draw() {
       "text",
       { x: left - 8, y: py + 4, "text-anchor": "end" },
       plot,
-      (v < -1e-8 ? "−" : "") + "$" + label,
+      labelText,
     );
   }
   const maxTicks = w < 400 ? 3 : 5;
@@ -265,7 +896,7 @@ function draw() {
       : { month: "short", day: "numeric" },
   );
   for (let i = 0; i < ticks; i++) {
-    const t = start + (i * (end - start)) / (ticks - 1);
+    const t = start + (i * (end - start)) / Math.max(1, ticks - 1);
     svg(
       "text",
       {
@@ -285,13 +916,13 @@ function draw() {
       .join(" ") +
     "H" +
     right;
-  svg("path", { d: path + `V${bottom}H${left}Z`, fill: "url(#wash)" }, plot);
+  svg("path", { d: path + `V${y(0)}H${left}Z`, fill: "url(#wash)" }, plot);
   svg(
     "path",
     {
       d: path,
       fill: "none",
-      stroke: "#347457",
+      stroke: neg ? "#a44636" : "#347457",
       "stroke-width": 2.4,
       "stroke-linejoin": "round",
     },
@@ -303,7 +934,7 @@ function draw() {
       cx: right,
       cy: y(total),
       r: 4.2,
-      fill: "#2e6b51",
+      fill: neg ? "#923a2c" : "#2e6b51",
       stroke: "white",
       "stroke-width": 1.8,
     },
@@ -317,15 +948,35 @@ function draw() {
   );
   const ball = svg(
     "circle",
-    { r: 4, fill: "#244e40", stroke: "white", "stroke-width": 1.5 },
+    {
+      r: 4,
+      fill: neg ? "#923a2c" : "#244e40",
+      stroke: "white",
+      "stroke-width": 1.5,
+    },
     marker,
   );
-  inspection = { points, x, y, w, start, end, left, right, marker, hair, ball };
+  inspection = {
+    points,
+    x,
+    y,
+    w,
+    top,
+    start,
+    end,
+    left,
+    right,
+    span: win.span,
+    marker,
+    hair,
+    ball,
+  };
   activePoint = points.length - 1;
 }
+
 function inspect(index) {
-  if (!inspection) return;
-  const { points, x, y, w, marker, hair, ball } = inspection;
+  if (!inspection || hoveredEra) return;
+  const { points, x, y, w, top, marker, hair, ball } = inspection;
   activePoint = Math.max(0, Math.min(index, points.length - 1));
   const p = points[activePoint],
     px = x(p.t),
@@ -336,58 +987,236 @@ function inspect(index) {
   hair.setAttribute("x2", px);
   ball.setAttribute("cx", px);
   ball.setAttribute("cy", py);
-  tip.textContent = localCloseTime.format(p.t * 1000) + " · " + cash(p.v);
+  const tagSuffix = p.tag ? " · " + p.tag : "";
+  tip.style.left = "0px";
+  tip.textContent =
+    localCloseTime.format(p.t * 1000) + " · " + cash(p.v) + tagSuffix;
   tip.hidden = false;
   tip.style.left =
-    Math.max(0, Math.min(w - tip.offsetWidth, px - tip.offsetWidth / 2)) + "px";
-  tip.style.top = Math.max(0, py - 33) + "px";
+    Math.max(4, Math.min(w - tip.offsetWidth - 4, px - tip.offsetWidth / 2)) + "px";
+  tip.style.top = (py < top + 36 ? py + 12 : py - 36) + "px";
 }
 function hideTip() {
   if (inspection) inspection.marker.setAttribute("visibility", "hidden");
-  byId("tip").hidden = true;
+  if (!hoveredEra) byId("tip").hidden = true;
 }
-byId("plot").addEventListener("pointermove", (e) => {
-  if (!inspection) return;
+function plotPointer(e) {
+  if (!inspection || hoveredEra) return;
   const { points, x } = inspection,
     px = e.clientX - byId("plot").getBoundingClientRect().left;
   let i = 0;
   while (i + 1 < points.length && x(points[i + 1].t) <= px) i++;
   inspect(i);
+}
+
+const plotEl = byId("plot");
+plotEl.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !inspection || !days) {
+    plotPointer(e);
+    return;
+  }
+  const { left, right } = inspection;
+  const win = getWindow();
+  dragState = {
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startEnd: win.end,
+    pxSpan: Math.max(1, right - left),
+    winSpan: win.span,
+    moved: false,
+    raf: 0,
+    lastEnd: win.end,
+  };
+  plotEl.setPointerCapture(e.pointerId);
 });
-byId("plot").addEventListener("pointerleave", hideTip);
-byId("plot").addEventListener("focus", () => inspect(activePoint));
-byId("plot").addEventListener("blur", hideTip);
-byId("plot").addEventListener("keydown", (e) => {
-  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+plotEl.addEventListener("pointermove", (e) => {
+  if (dragState && e.pointerId === dragState.pointerId) {
+    const dx = e.clientX - dragState.startX;
+    if (!dragState.moved && Math.abs(dx) > 4) {
+      dragState.moved = true;
+      plotEl.classList.add("dragging");
+      hideTip();
+    }
+    if (dragState.moved) {
+      const dt = -(dx / dragState.pxSpan) * dragState.winSpan;
+      dragState.lastEnd = dragState.startEnd + dt;
+      if (!dragState.raf) {
+        dragState.raf = requestAnimationFrame(() => {
+          if (!dragState) return;
+          dragState.raf = 0;
+          setWindowEnd(dragState.lastEnd, { updateApyNow: false });
+        });
+      }
+    }
+    return;
+  }
+  plotPointer(e);
+});
+function endPlotDrag(e) {
+  if (!dragState || e.pointerId !== dragState.pointerId) return;
+  if (dragState.raf) cancelAnimationFrame(dragState.raf);
+  const wasMoved = dragState.moved;
+  const finalEnd = dragState.lastEnd;
+  dragState = null;
+  plotEl.classList.remove("dragging");
+  if (wasMoved) {
+    setWindowEnd(finalEnd, { updateApyNow: true });
+  } else {
+    plotPointer(e);
+  }
+}
+plotEl.addEventListener("pointerup", endPlotDrag);
+plotEl.addEventListener("pointercancel", (e) => {
+  if (dragState && e.pointerId === dragState.pointerId) {
+    if (dragState.raf) cancelAnimationFrame(dragState.raf);
+    dragState = null;
+    plotEl.classList.remove("dragging");
+  }
+  hideTip();
+});
+plotEl.addEventListener("pointerleave", (e) => {
+  if (!dragState && e.pointerType !== "touch") {
+    if (hoveredEra) highlightEra(null);
+    hideTip();
+  }
+});
+plotEl.addEventListener(
+  "wheel",
+  (e) => {
+    if (!days || !data) return;
+    const delta =
+      Math.abs(e.deltaX) > Math.abs(e.deltaY)
+        ? e.deltaX
+        : e.shiftKey
+          ? e.deltaY
+          : 0;
+    if (!delta) return;
+    e.preventDefault();
+    const win = getWindow();
+    const pxSpan = inspection ? Math.max(1, inspection.right - inspection.left) : 500;
+    setWindowEnd(win.end + (delta / pxSpan) * win.span, { updateApyNow: false });
+    clearTimeout(wheelApyTimer);
+    wheelApyTimer = setTimeout(updateApy, 150);
+  },
+  { passive: false },
+);
+plotEl.addEventListener("focus", () => inspect(activePoint));
+plotEl.addEventListener("blur", hideTip);
+plotEl.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") return hideTip();
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   e.preventDefault();
-  inspect(activePoint + (e.key === "ArrowRight" ? 1 : -1));
+  if (e.key === "Home") inspect(0);
+  else if (e.key === "End") inspect(inspection ? inspection.points.length - 1 : 0);
+  else inspect(activePoint + (e.key === "ArrowRight" ? 1 : -1));
+});
+
+const scrubberEl = byId("scrubber");
+function scrubberEndFromClientX(clientX, offsetFrac = 0.5) {
+  const rect = scrubberEl.getBoundingClientRect();
+  const { bounds, span: winSpan } = getWindow();
+  const totalSpan = Math.max(1, bounds.maxTs - bounds.minTs);
+  const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+  return bounds.minTs + frac * totalSpan + (1 - offsetFrac) * winSpan;
+}
+scrubberEl.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !days || !data) return;
+  const thumb = byId("scrubberThumb").getBoundingClientRect();
+  let offsetFrac = 0.5;
+  if (e.clientX >= thumb.left && e.clientX <= thumb.right) {
+    offsetFrac = (e.clientX - thumb.left) / Math.max(1, thumb.width);
+  }
+  scrubberDrag = { pointerId: e.pointerId, offsetFrac };
+  scrubberEl.classList.add("dragging");
+  scrubberEl.setPointerCapture(e.pointerId);
+  setWindowEnd(scrubberEndFromClientX(e.clientX, offsetFrac), {
+    updateApyNow: false,
+  });
+});
+scrubberEl.addEventListener("pointermove", (e) => {
+  if (!scrubberDrag || e.pointerId !== scrubberDrag.pointerId) return;
+  setWindowEnd(scrubberEndFromClientX(e.clientX, scrubberDrag.offsetFrac), {
+    updateApyNow: false,
+  });
+});
+function endScrubberDrag(e) {
+  if (!scrubberDrag || e.pointerId !== scrubberDrag.pointerId) return;
+  scrubberDrag = null;
+  scrubberEl.classList.remove("dragging");
+  updateApy();
+}
+scrubberEl.addEventListener("pointerup", endScrubberDrag);
+scrubberEl.addEventListener("pointercancel", endScrubberDrag);
+scrubberEl.addEventListener("keydown", (e) => {
+  if (!days || !data) return;
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  const win = getWindow();
+  if (e.key === "Home") setWindowEnd(win.minEnd);
+  else if (e.key === "End") setWindowEnd(win.maxEnd);
+  else setWindowEnd(win.end + (e.key === "ArrowRight" ? 0.25 : -0.25) * win.span);
+});
+
+byId("panLeft").addEventListener("click", () => {
+  const win = getWindow();
+  setWindowEnd(win.end - win.span * 0.5);
+});
+byId("panRight").addEventListener("click", () => {
+  const win = getWindow();
+  setWindowEnd(win.end + win.span * 0.5);
+});
+byId("panLatest").addEventListener("click", () => {
+  windowEnd = null;
+  draw();
+  updateApy();
 });
 
 function renderList() {
   const items = visible.slice(page * pageSize, (page + 1) * pageSize);
   const list = byId("rows");
+  const key = document.querySelector(".history-key");
+  if (key) key.hidden = !items.length;
   list.replaceChildren();
   list.start = page * pageSize + 1;
   for (const deal of items) list.append(renderDealCard(deal));
-  if (!items.length)
-    list.append(
-      span(
-        "li",
-        "empty",
-        byId("result").value === "provisional"
-          ? "No open positions meet the 99% loss rule in this view."
-          : !scoped.length && byId("result").value === "all" && !byId("search").value
-            ? "No closed deals or provisional losses in this view yet."
-            : "No deals match these filters.",
-      ),
-    );
+  if (!items.length) {
+    const resultVal = byId("result").value;
+    const searchVal = byId("search").value;
+    const openCount = activeOpenMarkets();
+    let msg;
+    if (resultVal === "provisional") {
+      msg = "No open positions meet the 99% loss rule in this view.";
+    } else if (!scoped.length && resultVal === "all" && !searchVal) {
+      msg =
+        openCount > 0
+          ? `${openCount} open market${openCount === 1 ? " is" : "s are"} currently running. Deals appear here once closed or if a 99% loss triggers.`
+          : "No closed deals or provisional losses in this view yet.";
+    } else {
+      msg = "No deals match these filters.";
+    }
+    const emptyItem = span("li", "empty", msg);
+    if (scoped.length > 0) {
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "reset-filters";
+      reset.textContent = "Reset filters";
+      reset.addEventListener("click", () => {
+        byId("search").value = "";
+        byId("result").value = "all";
+        filterList();
+      });
+      emptyItem.append(document.createElement("br"), reset);
+    }
+    list.append(emptyItem);
+  }
   byId("prev").disabled = page === 0;
   byId("next").disabled = (page + 1) * pageSize >= visible.length;
   byId("pageInfo").textContent = items.length
     ? `${page * pageSize + 1}–${page * pageSize + items.length} of ${visible.length} deals`
     : "0 deals";
 }
-function filterList() {
+
+function filterList(preservePage = false) {
   if (!data) return;
   const term = byId("search").value.toLocaleLowerCase().trim(),
     result = byId("result").value;
@@ -405,33 +1234,93 @@ function filterList() {
         (result === "loss" && r.pnl < 0) ||
         (result === "flat" && r.pnl === 0)),
   );
-  page = 0;
+  const maxPage = Math.max(0, Math.ceil(visible.length / pageSize) - 1);
+  page = preservePage === true ? Math.min(page, maxPage) : 0;
   renderList();
   updateApy();
 }
+
 function updateApy() {
+  const win = getWindow();
   const rows = days
-    ? visible.filter((r) => endpointTime(r) >= data.checked - days * day)
+    ? visible.filter((r) => {
+        const t = endpointTime(r);
+        return t >= win.start && t <= win.end;
+      })
     : visible;
-  renderApyCard(dealApy.calculate(rows, data.externalFlows));
+  const openCount =
+    byId("result").value === "all" && !byId("search").value && win.isLatest
+      ? activeOpenMarkets()
+      : 0;
+  renderApyCard(dealApy.calculate(rows, data.externalFlows), openCount);
 }
-function changeScope() {
+
+function syncUrlTag(scopeValue) {
+  try {
+    const url = new URL(location.href);
+    if (scopeValue === "all") url.searchParams.delete("tag");
+    else url.searchParams.set("tag", scopeValue);
+    history.replaceState(null, "", url);
+  } catch {}
+}
+
+function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
   if (!data) return;
-  const select = byId("scope");
-  const field = select.value;
-  if (field === "all") scoped = results;
-  else if (field === "verified" || field === "method")
-    scoped = results.filter((r) => r[field]);
-  else scoped = results.filter((r) => r.releaseTag === field);
-  const tag = field === "method" ? data.tag : field;
+  if (
+    nextScope !== "all" &&
+    nextScope !== "verified" &&
+    !eraByTag(nextScope)
+  )
+    nextScope = "all";
+  activeScope = nextScope;
+  if (activeScope === "all") scoped = results;
+  else if (activeScope === "verified")
+    scoped = results.filter((r) => r.verified);
+  else scoped = results.filter((r) => r.releaseTag === activeScope);
+
+  if (autoFrame && days > 0) {
+    const win = getWindow();
+    const hasDealInWindow = scoped.some((r) => {
+      const t = endpointTime(r);
+      return t >= win.start && t <= win.end;
+    });
+    if (!hasDealInWindow) {
+      const latestTs = scoped.length
+        ? Math.max(...scoped.map(endpointTime))
+        : eraByTag(activeScope)?.since ?? win.maxEnd;
+      const targetEnd = clamp(
+        latestTs + win.span * 0.12,
+        win.minEnd,
+        win.maxEnd,
+      );
+      windowEnd = win.maxEnd - targetEnd < 60 ? null : targetEnd;
+    }
+  }
+
+  for (const chip of byId("scopeBar").querySelectorAll(".scope-chip"))
+    chip.setAttribute("aria-pressed", String(chip.dataset.scope === activeScope));
+  updateVersionMeta();
   byId("ledgerDesc").textContent =
-    `${select.selectedOptions[0].textContent} · ${scoped.length} counted${openMarketLabel(tag)} · Newest first · Your local time`;
+    `${scopeDisplayName(activeScope)} · ${scoped.length} counted${openMarketLabel(activeScope)} · Newest first · Your local time`;
+  syncUrlTag(activeScope);
   draw();
-  filterList();
+  filterList(preservePage === true);
 }
-byId("scope").addEventListener("change", changeScope);
-byId("search").addEventListener("input", filterList);
-byId("result").addEventListener("change", filterList);
+
+byId("latestCard").addEventListener("click", () => {
+  const featured = featuredEra();
+  if (!featured) return;
+  const next = activeScope === featured.tag ? "all" : featured.tag;
+  setScope(next, { autoFrame: true });
+  byId("performance").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+byId("latestCard").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  byId("latestCard").click();
+});
+byId("search").addEventListener("input", () => filterList(false));
+byId("result").addEventListener("change", () => filterList(false));
 function turnPage(delta) {
   page += delta;
   renderList();
@@ -443,10 +1332,13 @@ byId("next").addEventListener("click", () => turnPage(1));
 for (const button of document.querySelectorAll("[data-days]"))
   button.addEventListener("click", () => {
     days = Number(button.dataset.days);
+    if (!days) windowEnd = null;
     for (const other of document.querySelectorAll("[data-days]"))
       other.setAttribute("aria-pressed", String(button === other));
-    draw();
-    if (data) updateApy();
+    if (data) {
+      draw();
+      updateApy();
+    }
   });
 byId("about").addEventListener("click", () => byId("notes").showModal());
 byId("close").addEventListener("click", () => byId("notes").close());
@@ -476,6 +1368,8 @@ async function loadSnapshot() {
     if (
       next.version !== 1 ||
       next.unit !== 10000 ||
+      typeof next.tag !== "string" ||
+      typeof next.commit !== "string" ||
       !Array.isArray(next.deals) ||
       !Number.isSafeInteger(next.checked) ||
       !Array.isArray(marked) ||
@@ -487,7 +1381,9 @@ async function loadSnapshot() {
           r.pnl < 0 &&
           typeof r.market === "string" &&
           r.priceRule &&
+          typeof r.priceRule.outcome === "string" &&
           Number.isFinite(r.priceRule.entry) &&
+          r.priceRule.entry > 0 &&
           Number.isFinite(r.priceRule.mark),
       ) ||
       !next.deals.every(
@@ -500,19 +1396,21 @@ async function loadSnapshot() {
       throw Error("Invalid snapshot");
     if (!data || data.checked !== next.checked) {
       const firstLoad = !data;
+      const wasLatest = firstLoad || !days || getWindow().isLatest;
       data = next;
       results = [...marked, ...next.deals].sort(
         (a, b) => resultTime(b) - resultTime(a),
       );
+      eras = normalizedEras();
+      if (wasLatest) windowEnd = null;
       updateSummary();
+      renderScopeBar();
+      let initialScope = activeScope;
       if (firstLoad) {
         const tag = new URLSearchParams(location.search).get("tag");
-        const scope = byId("scope");
-        if (tag === data.tag) scope.value = "method";
-        else if ([...scope.options].some((o) => o.hasAttribute("data-prior-tag") && o.value === tag))
-          scope.value = tag;
+        if (tag === "verified" || eraByTag(tag)) initialScope = tag;
       }
-      changeScope();
+      setScope(initialScope, { preservePage: !firstLoad });
     }
     notice(
       Date.now() / 1000 - data.checked > 8 * 3600

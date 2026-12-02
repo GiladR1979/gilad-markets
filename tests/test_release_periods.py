@@ -172,3 +172,13 @@ def test_new_tag_keeps_prior_pairs_and_mixed_markets_out_of_new_period(tmp_path)
     }
     assert all(r["verified"] for r in deals)
     assert {r["market"] for r in deals if "releaseTag" not in r} == {"carry", "mixed"}
+
+
+def test_float_period_boundary_includes_same_second_fill_and_excludes_prior_second():
+    from tools.snapshot import belongs_to_period
+
+    same_sec = leg("m1", "t1", 1, entered=100, bought=5)
+    prior_sec = leg("m2", "t2", 1, entered=99, bought=5)
+    sizes = {("m1", "t1"): 5_000_000, ("m2", "t2"): 5_000_000}
+    assert belongs_to_period([same_sec], sizes, 100.85, sizes)
+    assert not belongs_to_period([prior_sec], sizes, 100.85, sizes)

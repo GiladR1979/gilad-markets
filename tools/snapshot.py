@@ -8,15 +8,18 @@ import re
 import sqlite3
 import subprocess
 import time
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 
 if __package__:
     from .deal_history import get_json
+    from .oddsbot_entries import ODDSBOT_TAG, oddsbot_entries
     from .settlement import lookup
     from .tennis_entries import tennis_entries
 else:
     from deal_history import get_json
+    from oddsbot_entries import ODDSBOT_TAG, oddsbot_entries
     from settlement import lookup
     from tennis_entries import tennis_entries
 
@@ -189,8 +192,8 @@ def entry_timeline(history, tags, includes):
 
 
 def period_entries(path, tags, includes=None):
-    with sqlite3.connect(
-        path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3
+    with closing(
+        sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
     ) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
@@ -402,7 +405,7 @@ def reconcile_positions(rows):
 def belongs_to_period(legs, sizes, begin, purchases):
     # Callers have already reconciled lifetime sizes to every provider leg.
     return begin is not None and all(
-        number(r["first_entry_at"]) >= begin
+        number(r["first_entry_at"]) >= int(begin)
         and purchases.get((r["condition_id"], r["token_id"]), 0)
         == sizes[(r["condition_id"], r["token_id"])]
         for r in legs
@@ -533,10 +536,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         else None
     )
     tags = release_tags(repository, gh, checkout)
-    tag, commit = tags[-1]
-    rolling = [
-        (name, sha) for name, sha in tags if name == TENNIS_TAG or int(name[10:]) >= 8
-    ] or [(tag, commit)]
+    rolling = list(tags)
 
     def includes(base, head):
         return includes_commit(base, head, repository, gh, checkout)
@@ -555,10 +555,64 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             if name not in periods or boundary[0] < periods[name][0]:
                 periods[name] = boundary
             purchases.setdefault(name, collections.Counter()).update(tennis_buys[name])
-    start, artifact = periods.get(tag, (None, ""))
     rows = fetch_positions(wallet, "CLOSED") + fetch_positions(wallet, "OPEN")
     if not rows:
         raise ValueError("Trading account history unavailable")
+    now = int(time.time())
+    max_event = max(int(r["last_event_at"]) for r in rows)
+    if now < max_event <= now + 60:
+        now = max_event
+
+    oddsbot = None
+    oddsbot_source = source_path.with_name("oddsbot-source.txt")
+    if oddsbot_source.is_file():
+        oddsbot_dir = Path(oddsbot_source.read_text(encoding="utf-8").strip())
+        oddsbot = oddsbot_entries(oddsbot_dir, wallet, rows, now=now)
+        sizes.update(oddsbot.sizes)
+        periods[ODDSBOT_TAG] = (oddsbot.since, oddsbot.family)
+        purchases.setdefault(ODDSBOT_TAG, collections.Counter()).update(
+            oddsbot.purchases[ODDSBOT_TAG]
+        )
+
+    version_meta = {}
+    for order, (name, sha) in enumerate(rolling):
+        since = int(periods[name][0]) if name in periods else None
+        family = (
+            "Challenger tennis"
+            if name == TENNIS_TAG
+            else method_label(periods[name][1])
+            if name in periods
+            else "Tagged release"
+        )
+        version_meta[name] = {
+            "since": since,
+            "family": family,
+            "live": False,
+            "commit": sha,
+            "order": order,
+        }
+    if oddsbot is not None:
+        version_meta[ODDSBOT_TAG] = {
+            "since": int(oddsbot.since),
+            "family": oddsbot.family,
+            "live": oddsbot.live,
+            "commit": oddsbot.commit,
+            "order": len(rolling),
+        }
+
+    latest_deployed_start = max(
+        (periods[name][0] for name, _ in rolling if name in periods), default=-1
+    )
+    if oddsbot is not None and (oddsbot.live or oddsbot.since >= latest_deployed_start):
+        tag = ODDSBOT_TAG
+        commit = oddsbot.commit
+        start = oddsbot.since
+        method = oddsbot.family
+    else:
+        tag, commit = tags[-1]
+        start, artifact = periods.get(tag, (None, ""))
+        method = "Challenger tennis" if tag == TENNIS_TAG else method_label(artifact)
+
     cache = (
         price_cache or Path(__file__).resolve().parents[1] / ".local" / "price-cache-v1"
     )
@@ -567,11 +621,11 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
     open_by_tag = collections.Counter()
     result = build(
         rows,
-        "Challenger tennis" if tag == TENNIS_TAG else method_label(artifact),
+        method,
         start,
         sizes,
         purchases.get(tag, {}),
-        int(time.time()),
+        now,
         history_jobs=history_jobs,
         open_by_tag=open_by_tag,
         tag=tag,
@@ -594,6 +648,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         wallet,
         result["deals"],
         cache.parent / "verified-opening-equity-v1.json",
+        extra_observations=oddsbot.equity_points if oddsbot is not None else None,
     )
     # Only publish transfers that could affect a selectable closed-deal period.
     beginnings = [
@@ -619,14 +674,39 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             result["externalFlows"] = [
                 flow for flow in flows if first < flow["at"] <= last
             ]
+    deal_counts = collections.Counter(
+        row["releaseTag"]
+        for row in result["deals"] + result["provisional"]
+        if row.get("releaseTag")
+    )
+    ordered_scopes = sorted(
+        (
+            (name, meta)
+            for name, meta in version_meta.items()
+            if name == tag
+            or meta["live"]
+            or open_by_tag[name] > 0
+            or deal_counts[name] > 0
+        ),
+        key=lambda item: (item[1]["since"] or 0, item[1]["order"]),
+        reverse=True,
+    )
     return {
         **result,
         "tag": tag,
-        "commit": commit,
+        "commit": commit or "",
         "tagActive": start is not None,
         "releaseScopes": [
-            {"tag": name, "openMarkets": open_by_tag[name]}
-            for name, _ in reversed(rolling)
+            {
+                "tag": name,
+                "label": name,
+                "family": meta["family"],
+                "since": meta["since"],
+                "live": bool(meta["live"]),
+                "commit": meta["commit"][:12] if meta["commit"] else "",
+                "openMarkets": open_by_tag[name],
+            }
+            for name, meta in ordered_scopes
         ],
     }
 

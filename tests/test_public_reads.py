@@ -41,3 +41,34 @@ def test_public_read_preserves_failure_after_bounded_retries(
     with pytest.raises(HTTPError) as error:
         deal_history.get_json("https://example.test/data", {})
     assert error.value.code == status and len(attempts) == expected
+
+
+def test_get_json_omits_trailing_question_mark_and_retries_http_exception(monkeypatch):
+    from http.client import RemoteDisconnected
+
+    calls = []
+
+    def open_read(request, *, timeout):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            raise RemoteDisconnected("closed")
+        return io.BytesIO(b'{"ok":true}')
+
+    monkeypatch.setattr(deal_history, "urlopen", open_read)
+    monkeypatch.setattr(deal_history.time, "sleep", lambda _: None)
+    assert deal_history.get_json("https://example.test/data", {}) == {"ok": True}
+    assert calls == ["https://example.test/data", "https://example.test/data"]
+
+
+def test_corrupt_price_cache_refetches_cleanly(tmp_path, monkeypatch):
+    import hashlib
+
+    digest = hashlib.sha256(b"tok|100|200|1").hexdigest()
+    cache_file = tmp_path / f"{digest}.json.gz"
+    cache_file.write_bytes(b"not-gzip")
+    monkeypatch.setattr(
+        deal_history,
+        "get_json",
+        lambda *a, **kw: {"history": [{"t": 150, "p": "0.5"}]},
+    )
+    assert deal_history.token_prices("tok", 100, 200, tmp_path) == [(150, 0.5)]

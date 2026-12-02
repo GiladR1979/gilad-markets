@@ -33,7 +33,9 @@ def first_funding_checkpoint(path, wallet):
     return point
 
 
-def attach_opening_equity(ledger, wallet, deals, first_funding_path=None):
+def attach_opening_equity(
+    ledger, wallet, deals, first_funding_path=None, *, extra_observations=None
+):
     # The trading ledger measures marked account equity in millionths of a dollar.
     # The public snapshot uses ten-thousandths, the same units as deal P&L.
     query = """
@@ -49,12 +51,15 @@ def attach_opening_equity(ledger, wallet, deals, first_funding_path=None):
     """
     observations = {}
     with closing(
-        sqlite3.connect(ledger.resolve().as_uri() + "?mode=ro", uri=True)
+        sqlite3.connect(ledger.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
     ) as db:
+        db.execute("PRAGMA query_only=ON")
         for prepared, equity, evidence in db.execute(query, (wallet,)):
             clocks = json.loads(evidence)
             if (
                 equity < 0
+                or type(prepared) not in (int, float)
+                or not math.isfinite(prepared)
                 or not clocks
                 or not all(
                     isinstance(c, dict)
@@ -73,6 +78,20 @@ def attach_opening_equity(ledger, wallet, deals, first_funding_path=None):
                 observations[received] = None
             else:
                 observations[received] = equity
+
+    for at, equity in extra_observations or ():
+        if (
+            type(at) not in (int, float)
+            or not math.isfinite(at)
+            or at <= 0
+            or type(equity) is not int
+            or equity < 0
+        ):
+            continue
+        if at in observations and observations[at] != equity:
+            observations[at] = None
+        else:
+            observations[at] = equity
 
     times = sorted(observations)
     initial = first_funding_checkpoint(first_funding_path, wallet)

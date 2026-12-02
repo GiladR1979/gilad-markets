@@ -207,3 +207,16 @@ def test_unusable_cache_cannot_hide_a_verified_live_result_or_fabricate_one(
     monkeypatch.setattr(flows, "fetch_external_flows", simulate_outage)
     with pytest.raises(flows.FundingHistoryUnavailable):
         flows.funding_for_period(WALLET, 11, 10, cache)
+
+
+def test_funding_pagination_cap_raises_unavailable(monkeypatch):
+    counter = 0
+
+    def next_page(*_):
+        nonlocal counter
+        counter += 1
+        return page([flow(tx=counter)], f"c-{counter}")
+
+    monkeypatch.setattr(flows, "get_json", next_page)
+    with pytest.raises(flows.FundingHistoryUnavailable, match="pagination budget"):
+        flows.fetch_external_flows(WALLET, 10)

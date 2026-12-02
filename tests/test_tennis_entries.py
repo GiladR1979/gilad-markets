@@ -158,3 +158,27 @@ def test_carry_forward_by_worker_decision_then_public_market_lifecycle(tmp_path)
         "deals"
     ]
     assert [(r["releaseTag"], r["pnl"]) for r in closed] == [(TENNIS_TAG, 12500)]
+
+
+def test_null_committed_timestamp_raises_value_error(tmp_path):
+    path = tmp_path / "wallet.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE live_owner(wallet);
+            INSERT INTO live_owner VALUES ('wallet');
+            CREATE TABLE live_events(event, condition);
+            CREATE TABLE decisions(event, strategy, decided);
+            CREATE TABLE dispatch_bids(event, order_id, committed);
+            CREATE TABLE shimon_confirmed_fills(order_id, token, shares_micro);
+        """)
+        db.execute("INSERT INTO live_events VALUES ('e1', 'c1')")
+        db.execute("INSERT INTO decisions VALUES ('e1', 'challenger_best_bid', 10)")
+        db.execute("INSERT INTO dispatch_bids VALUES ('e1', 'o1', NULL)")
+        db.execute("INSERT INTO shimon_confirmed_fills VALUES ('o1', 't1', 1000000)")
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs/live-1970-01-01.log").write_text(
+        "1970-01-01T00:00:05+00:00 starting " + "a" * 40 + " 1\n"
+        "6.000 wallet exclusive Challenger worker pid=1\n"
+    )
+    with pytest.raises(ValueError, match="decision time"):
+        tennis_entries(tmp_path, "wallet", [("ShimonTennis", "a" * 40)], lambda *_: False)

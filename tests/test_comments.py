@@ -107,3 +107,19 @@ def test_publisher_adds_and_withdraws_without_new_trade_or_duplicate_writes(
     rows[0]["reactions"] = page([])
     publish.refresh_comments("gh")
     assert writes == [[{"author": "visitor", "text": "ready", "created": CREATED}], []]
+
+
+def test_null_comment_or_reaction_nodes_are_skipped():
+    rows = [
+        None,
+        reply("good", [None, vote()]),
+    ]
+
+    def query(_, variables):
+        return {
+            "repository": {"owner": {"id": "owner"}, "issue": {"comments": page(rows)}}
+        }
+
+    assert approved_comments(query) == [
+        {"author": "visitor", "created": CREATED, "text": "good"}
+    ]

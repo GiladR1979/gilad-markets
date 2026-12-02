@@ -10,13 +10,13 @@
     />
     <title>האם הגלעד מליונר? · Gilad Markets</title>
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="dashboard.css?v=close-times" />
-    <script src="comments.js" defer></script>
-    <script src="deal-cards.js?v=close-times" defer></script>
+    <link rel="stylesheet" href="dashboard.css?v=v2-timeline" />
+    <script src="comments.js?v=v2-timeline" defer></script>
+    <script src="deal-cards.js?v=v2-timeline" defer></script>
     <script src="deal-performance.js" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
-    <script src="apy-card.js?v=money-weighted" defer></script>
-    <script src="dashboard.js?v=tennis-scope" defer></script>
+    <script src="apy-card.js?v=v2-timeline" defer></script>
+    <script src="dashboard.js?v=v2-timeline" defer></script>
   </head>
   <body>
     <a class="skip" href="#performance">Skip to performance</a>
@@ -53,9 +53,13 @@
           <div class="big" id="total">—</div>
           <p id="ruleSummary">All account activity</p>
         </article>
-        <article class="stat">
+        <article class="stat" id="latestCard">
           <div class="stat-top">
-            <span>Latest tagged P&amp;L</span
+            <span class="stat-label"
+              ><span id="latestHeading">Latest bot P&amp;L</span
+              ><span id="liveBadge" class="live-pill" hidden
+                ><i></i>LIVE</span
+              ></span
             ><span class="glyph gold" data-icon="layers"></span>
           </div>
           <div class="big" id="latest">—</div>
@@ -75,15 +79,14 @@
       </section>
       <div class="section-bar" id="performance">
         <h2>Performance</h2>
-        <label class="select"
-          ><span class="visually-hidden">Performance and ledger scope</span
-          ><select id="scope">
-            <option value="all" selected>Entire account</option>
-            <option value="verified">Ledger-matched bot</option>
-            <option value="method">Latest tag</option>
-          </select></label
-        >
+        <div id="versionMeta" class="version-meta" hidden></div>
       </div>
+      <div
+        id="scopeBar"
+        class="scope-bar"
+        role="group"
+        aria-label="Filter by bot version"
+      ></div>
       <section
         class="charts"
         aria-label="Performance charts and estimated yield"
@@ -92,9 +95,17 @@
           <div class="panel-head">
             <div>
               <h3>Cumulative profit</h3>
-              <p>Includes observed losses and later adjustments</p>
+              <p id="chartSubtitle">
+                Click a bot tag on the chart to filter · Drag zoomed ranges to pan
+              </p>
             </div>
             <div class="ranges" role="group" aria-label="Chart date range">
+              <button type="button" data-days="1" aria-pressed="false">
+                1D
+              </button>
+              <button type="button" data-days="3" aria-pressed="false">
+                3D
+              </button>
               <button type="button" data-days="7" aria-pressed="false">
                 7D
               </button>
@@ -113,7 +124,41 @@
               id="plot"
               aria-label="Cumulative reported profit, US dollars."
             ></svg>
-            <div class="tip" id="tip" hidden></div>
+            <output class="tip" id="tip" hidden></output>
+          </div>
+          <div id="windowNav" class="window-nav" hidden>
+            <div class="window-controls">
+              <button
+                type="button"
+                id="panLeft"
+                class="pan-btn"
+                aria-label="Pan earlier"
+              >
+                ‹
+              </button>
+              <span id="windowLabel"></span>
+              <button
+                type="button"
+                id="panRight"
+                class="pan-btn"
+                aria-label="Pan later"
+              >
+                ›
+              </button>
+              <button type="button" id="panLatest" class="pan-latest" hidden>
+                Latest ↦
+              </button>
+            </div>
+            <div
+              id="scrubber"
+              class="scrubber"
+              role="slider"
+              tabindex="0"
+              aria-label="Move time window across account history"
+            >
+              <div id="scrubberEras" class="scrubber-eras" aria-hidden="true"></div>
+              <div id="scrubberThumb" class="scrubber-thumb"></div>
+            </div>
           </div>
           <div class="chart-foot">
             <span><i class="line-key"></i> Net reported P&amp;L</span
@@ -339,13 +384,15 @@
       </p>
       <h3>Which deals belong to each view?</h3>
       <p>
-        Entire account includes bot and manual activity. Ledger-matched bot
-        includes markets whose purchases reconcile to the bot’s execution
-        ledgers across all deployments. Successful8 and ShimonTennis include
-        their untagged follow-up commits. ShimonTennis uses confirmed purchases
-        from the Challenger tennis worker. Each entry keeps the tag its worker
-        ran when it opened the position, even if it closes later. Markets with purchases
-        from multiple periods stay in the broader views.
+        Entire account includes bot and manual activity. All bots includes
+        markets whose purchases reconcile to the bots’ execution ledgers across
+        all versions. Numbered tags (Successful4 through Successful8) and
+        ShimonTennis include their untagged follow-up commits. OddsBot tracks the
+        live Crypto odds v2 bot from its verified execution log. Each entry
+        keeps the tag of the bot version that opened it, even if it closes
+        later. Click any version tag on the cumulative chart or pill bar to
+        isolate it, and drag zoomed timeframes (1D–30D) or the timeline scrubber
+        to pan across history.
       </p>
       <p id="methodNotes">Reading the tagged release…</p>
       <h3>What do the deal charts show?</h3>

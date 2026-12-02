@@ -37,7 +37,7 @@ query($id: ID!, $cursor: String!) {
 def pages(first, fetch_next):
     page = first
     seen = set()
-    while True:
+    for _ in range(200):
         yield from page["nodes"]
         info = page["pageInfo"]
         if not info["hasNextPage"]:
@@ -47,6 +47,7 @@ def pages(first, fetch_next):
             raise ValueError("Invalid comment pagination")
         seen.add(cursor)
         page = fetch_next(cursor)
+    raise ValueError("Comment pagination exceeded")
 
 
 def approved_comments(query):
@@ -60,6 +61,8 @@ def approved_comments(query):
     )
     feed = []
     for comment in comments:
+        if not comment:
+            continue
         text = comment["bodyText"].strip()
         if comment["isMinimized"] or not comment["author"] or not text:
             continue
@@ -72,7 +75,7 @@ def approved_comments(query):
 
         edited = comment["lastEditedAt"]
         for vote in pages(comment["reactions"], more):
-            if not vote["user"] or vote["user"]["id"] != owner:
+            if not vote or not vote["user"] or vote["user"]["id"] != owner:
                 continue
             # GitHub times have second precision. A same-second edit needs a new vote.
             if not edited or datetime.fromisoformat(
@@ -86,4 +89,6 @@ def approved_comments(query):
                     }
                 )
             break
-    return sorted(feed, key=lambda row: row["created"], reverse=True)
+    return sorted(
+        feed, key=lambda row: datetime.fromisoformat(row["created"]), reverse=True
+    )

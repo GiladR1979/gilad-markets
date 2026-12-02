@@ -43,6 +43,16 @@ def snapshot_bytes(gh, metadata):
     return base64.b64decode(metadata["content"])
 
 
+def _comparable_snapshot(doc):
+    out = {k: v for k, v in doc.items() if k != "checked"}
+    if "provisional" in out:
+        out["provisional"] = [
+            {k: v for k, v in row.items() if k != "markedAt"}
+            for row in out["provisional"]
+        ]
+    return out
+
+
 def refresh(ledger, repository, gh):
     endpoint = PUBLIC_REPO + "/contents/docs/deals.json"
     previous = github(gh, endpoint + "?ref=main")
@@ -50,9 +60,7 @@ def refresh(ledger, repository, gh):
     new = snapshot(ledger, repository, gh)
     if new["checked"] < old["checked"]:
         raise ValueError("Publisher clock predates the published snapshot")
-    changed = {k: v for k, v in new.items() if k != "checked"} != {
-        k: v for k, v in old.items() if k != "checked"
-    }
+    changed = _comparable_snapshot(new) != _comparable_snapshot(old)
     if not changed and new["checked"] - old["checked"] < 6 * 3600:
         print("Checked. Published data is current.")
         return
