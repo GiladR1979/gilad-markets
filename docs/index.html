@@ -10,13 +10,13 @@
     />
     <title>האם הגלעד מליונר? · Gilad Markets</title>
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="dashboard.css?v=v2-timeline" />
-    <script src="comments.js?v=v2-timeline" defer></script>
-    <script src="deal-cards.js?v=v2-timeline" defer></script>
+    <link rel="stylesheet" href="dashboard.css?v=v3-positions" />
+    <script src="comments.js?v=v3-positions" defer></script>
+    <script src="deal-cards.js?v=v3-positions" defer></script>
     <script src="deal-performance.js" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
-    <script src="apy-card.js?v=v2-timeline" defer></script>
-    <script src="dashboard.js?v=v2-timeline" defer></script>
+    <script src="apy-card.js?v=v3-positions" defer></script>
+    <script src="dashboard.js?v=v3-positions" defer></script>
   </head>
   <body>
     <a class="skip" href="#performance">Skip to performance</a>
@@ -45,7 +45,7 @@
       </section>
       <div id="notice" class="notice" role="status" hidden></div>
       <section class="stats" aria-label="Performance summary">
-        <article class="stat">
+        <article class="stat" id="accountCard">
           <div class="stat-top">
             <span>Account P&amp;L</span
             ><span class="glyph" data-icon="wallet"></span>
@@ -68,12 +68,13 @@
             <span id="methodCount">— deals</span>
           </p>
         </article>
-        <article class="stat">
+        <article class="stat" id="countCard">
           <div class="stat-top">
             <span>Deals counted</span
             ><span class="glyph" data-icon="book"></span>
           </div>
           <div class="big" id="count">—</div>
+          <div id="countBar" class="count-bar" aria-hidden="true"></div>
           <p id="firstClose">Includes dust and settled holdings</p>
         </article>
       </section>
@@ -157,6 +158,13 @@
               aria-label="Move time window across account history"
             >
               <div id="scrubberEras" class="scrubber-eras" aria-hidden="true"></div>
+              <svg
+                id="scrubberSpark"
+                class="scrubber-spark"
+                viewBox="0 0 100 24"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              ></svg>
               <div id="scrubberThumb" class="scrubber-thumb"></div>
             </div>
           </div>
@@ -236,7 +244,8 @@
           <h3>Deal outcomes</h3>
           <p id="outcomePeriod">All time</p>
           <div class="ring" id="ring">
-            <div><strong id="winRate">—</strong><span>Win rate</span></div>
+            <svg id="ringSvg" viewBox="0 0 100 100" aria-hidden="true"></svg>
+            <div class="ring-center"><strong id="winRate">—</strong><span>Win rate</span></div>
           </div>
           <dl id="outcomeList">
             <div>
@@ -253,6 +262,21 @@
             </div>
           </dl>
         </div>
+      </section>
+      <section
+        id="openPanel"
+        class="panel open-panel"
+        aria-labelledby="open-title"
+        hidden
+      >
+        <div class="panel-head open-head">
+          <div>
+            <h2 id="open-title">Active open positions</h2>
+            <p id="openSubtitle">Currently held live positions</p>
+          </div>
+          <span id="openMeta" class="open-meta"></span>
+        </div>
+        <ol id="openRows" class="open-rows" aria-label="Active open positions"></ol>
       </section>
       <section id="ledger" class="panel ledger" aria-labelledby="ledger-title">
         <div class="panel-head">
@@ -276,6 +300,9 @@
                 <option value="win">Profitable</option>
                 <option value="loss">Loss-making</option>
                 <option value="flat">Break-even</option>
+                <option value="yes">YES / Over / Up</option>
+                <option value="no">NO / Under / Down</option>
+                <option value="paired">Two-sided / Paired</option>
                 <option value="crash">99% price losses</option>
                 <option value="provisional">Open provisional losses</option>
                 <option value="final">Closed &amp; settled</option>
@@ -286,8 +313,12 @@
         </div>
         <div class="history-key" aria-label="Deal chart legend">
           <span
-            ><i class="key-line" aria-hidden="true"></i>Estimated open
-            P&amp;L</span
+            ><i class="key-line gain" aria-hidden="true"></i>Gain
+            trajectory</span
+          >
+          <span
+            ><i class="key-line loss" aria-hidden="true"></i>Loss
+            trajectory</span
           >
           <span
             ><i class="key-diamond" aria-hidden="true"></i>P&amp;L at chart

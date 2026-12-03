@@ -1,5 +1,7 @@
 "use strict";
 
+let miniPlotSeq = 0;
+
 const moodLabels = {
   smooth: "Smooth",
   troubling: "Troubling",
@@ -7,6 +9,139 @@ const moodLabels = {
   losing: "Losing",
   unrated: "Unrated",
 };
+
+function classifyOutcome(outcome) {
+  const normalized = String(outcome ?? "")
+    .trim()
+    .toLowerCase();
+  if (/^yes(\b|$)/.test(normalized)) return { kind: "pos-yes", glyph: "check" };
+  if (/^(over|up)(\b|$)/.test(normalized))
+    return { kind: "pos-yes", glyph: "up" };
+  if (/^no(\b|$)/.test(normalized)) return { kind: "pos-no", glyph: "cross" };
+  if (/^(under|down)(\b|$)/.test(normalized))
+    return { kind: "pos-no", glyph: "down" };
+  return { kind: "pos-pick", glyph: "pick" };
+}
+
+function directionIcon(glyph) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  el.setAttribute("class", "pos-icon");
+  el.setAttribute("width", "12");
+  el.setAttribute("height", "12");
+  el.setAttribute("viewBox", "0 0 12 12");
+  el.setAttribute("aria-hidden", "true");
+  let d = "M6 2L10 6L6 10L2 6Z";
+  let isStroke = false;
+  if (glyph === "check") {
+    d = "M2.3 6.4L4.9 9L9.7 3.3";
+    isStroke = true;
+  } else if (glyph === "cross") {
+    d = "M3 3L9 9M9 3L3 9";
+    isStroke = true;
+  } else if (glyph === "up") {
+    d = "M6 2.2L10.3 9.2H1.7Z";
+  } else if (glyph === "down") {
+    d = "M6 9.8L10.3 2.8H1.7Z";
+  }
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", d);
+  if (isStroke) {
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.9");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+  } else {
+    path.setAttribute("fill", "currentColor");
+  }
+  el.append(path);
+  return el;
+}
+
+function fmtCents(price) {
+  if (price == null) return null;
+  const cents = price * 100;
+  return (
+    new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: cents > 0 && cents < 1 ? 3 : 1,
+    }).format(cents) + "¢"
+  );
+}
+
+function fmtShares(shares) {
+  if (shares == null || shares <= 0) return null;
+  return (
+    new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: shares < 10 ? 2 : 1,
+    }).format(shares) + " sh"
+  );
+}
+
+function renderPositionBadges(positions, { isOpen = false } = {}) {
+  if (!positions?.length) return null;
+  const wrap = span("div", "deal-positions", "");
+  if (positions.length > 1) {
+    wrap.append(
+      span("span", "pos-paired-tag", `Paired · ${positions.length} sides`),
+    );
+  }
+  for (const pos of positions) {
+    const { kind, glyph } = classifyOutcome(pos.outcome);
+    const badge = span(
+      "span",
+      `pos-badge ${kind}${isOpen ? " is-open" : ""}`,
+      "",
+    );
+    badge.append(directionIcon(glyph), span("strong", "pos-side", pos.outcome));
+    const meta = [];
+    const entryText = fmtCents(pos.entry);
+    const markText = fmtCents(pos.mark);
+    if (entryText && markText) meta.push(`${entryText} → ${markText}`);
+    else if (entryText) meta.push(`@ ${entryText}`);
+    const sharesText = fmtShares(pos.shares);
+    if (sharesText) meta.push(sharesText);
+    if (!isOpen) {
+      if (pos.payout != null && (pos.payout >= 0.999 || pos.payout <= 0.001)) {
+        meta.push(pos.payout >= 0.999 ? "Won ($1)" : "Settled $0");
+      } else if (positions.length > 1 && pos.pnl != null) {
+        meta.push(cash(pos.pnl));
+      }
+    }
+    if (meta.length) badge.append(span("span", "pos-meta", meta.join(" · ")));
+    wrap.append(badge);
+  }
+  return wrap;
+}
+
+function renderOpenPositionCard(item) {
+  const card = span("li", "open-card", "");
+  const head = span("div", "open-card-head", "");
+  const source = span("div", "open-source", "");
+  const era = item.releaseTag ? eraByTag(item.releaseTag) : null;
+  if (item.releaseTag) {
+    const dot = span("span", "deal-era-dot", "");
+    dot.setAttribute("aria-hidden", "true");
+    dot.style.background = era?.color ?? eraColor(item.releaseTag);
+    source.append(dot);
+  }
+  source.append(
+    document.createTextNode(
+      item.releaseTag ?? (item.verified ? "Bot ledger" : "Account history"),
+    ),
+  );
+  if (era?.live) source.append(span("span", "live-tag", "LIVE"));
+  const opened = span(
+    "span",
+    "open-since",
+    "Opened " + localCloseTime.format(item.opened * 1000),
+  );
+  head.append(source, opened);
+  const title = span("h3", "open-market", item.market);
+  card.append(head, title);
+  const badges = renderPositionBadges(item.positions, { isOpen: true });
+  if (badges) card.append(badges);
+  return card;
+}
 
 function axisMoney(units) {
   const dollars = Math.abs(units) / data.unit;
@@ -129,13 +264,59 @@ function dealPlot(deal, history) {
       chart,
     );
   }
+  const gradSuffix = ++miniPlotSeq;
+  const zeroStop = Math.max(0, Math.min(1, y(0) / height));
+  const zeroPct = (zeroStop * 100).toFixed(2) + "%";
+  const areaGradId = "card-area-" + gradSuffix;
+  const lineGradId = "card-line-" + gradSuffix;
+  const defs = svg("defs", {}, chart);
+  const areaGrad = svg(
+    "linearGradient",
+    {
+      id: areaGradId,
+      gradientUnits: "userSpaceOnUse",
+      x1: 0,
+      y1: 0,
+      x2: 0,
+      y2: height,
+    },
+    defs,
+  );
+  svg("stop", { offset: "0%", "stop-color": "#2b7a5a", "stop-opacity": 0.25 }, areaGrad);
+  svg("stop", { offset: zeroPct, "stop-color": "#2b7a5a", "stop-opacity": 0.03 }, areaGrad);
+  svg("stop", { offset: zeroPct, "stop-color": "#b54534", "stop-opacity": 0.03 }, areaGrad);
+  svg("stop", { offset: "100%", "stop-color": "#b54534", "stop-opacity": 0.25 }, areaGrad);
+
+  const lineGrad = svg(
+    "linearGradient",
+    {
+      id: lineGradId,
+      gradientUnits: "userSpaceOnUse",
+      x1: 0,
+      y1: 0,
+      x2: 0,
+      y2: height,
+    },
+    defs,
+  );
+  svg("stop", { offset: "0%", "stop-color": "#237356" }, lineGrad);
+  svg("stop", { offset: zeroPct, "stop-color": "#237356" }, lineGrad);
+  svg("stop", { offset: zeroPct, "stop-color": "#b54534" }, lineGrad);
+  svg("stop", { offset: "100%", "stop-color": "#b54534" }, lineGrad);
+
   for (const segment of segments) {
     if (!segment.length) continue;
     const first = segment[0];
     if (segment.length === 1) {
       svg(
         "circle",
-        { class: "sample-dot", cx: x(first[0]), cy: y(first[1]), r: 2 },
+        {
+          class: "sample-dot",
+          cx: x(first[0]),
+          cy: y(first[1]),
+          r: 2.2,
+          fill: first[1] < 0 ? "#b54534" : "#237356",
+        },
         chart,
       );
       continue;
@@ -150,11 +331,16 @@ function dealPlot(deal, history) {
       "path",
       {
         class: "sample-area",
+        fill: `url(#${areaGradId})`,
         d: path + " V" + y(0) + " H" + x(first[0]) + " Z",
       },
       chart,
     );
-    svg("path", { class: "sample-line", d: path }, chart);
+    svg(
+      "path",
+      { class: "sample-line", stroke: `url(#${lineGradId})`, d: path },
+      chart,
+    );
   }
   const endX = x(duration);
   if (crashed) {
@@ -179,7 +365,11 @@ function dealPlot(deal, history) {
   }
   let diamond = null;
   if (endValue != null) {
-    diamond = span("span", "close-diamond-dot", "");
+    diamond = span(
+      "span",
+      "close-diamond-dot" + (endValue < 0 ? " neg" : endValue > 0 ? " pos" : ""),
+      "",
+    );
     diamond.setAttribute("aria-hidden", "true");
     diamond.style.left = (endX / width) * 100 + "%";
     diamond.style.top = (y(endValue) / height) * 100 + "%";
@@ -254,7 +444,15 @@ function renderDealCard(deal) {
     segments: [],
     mood: deal.pnl < 0 ? "losing" : "unrated",
   };
+  const moodKey = Object.hasOwn(moodLabels, h.mood)
+    ? h.mood
+    : deal.pnl < 0
+      ? "losing"
+      : "unrated";
   const card = span("li", "deal", "");
+  card.dataset.outcome =
+    deal.pnl > 0 ? "win" : deal.pnl < 0 ? "loss" : "flat";
+  card.dataset.mood = moodKey;
   const top = span("div", "deal-top", "");
   const heading = span("div", "deal-heading", "");
   const attribution = deal.releaseTag ?? (deal.method
@@ -262,17 +460,24 @@ function renderDealCard(deal) {
     : deal.verified
       ? "Bot ledger"
       : "Account history");
-  heading.append(
-    span(
-      "div",
-      "deal-source",
+  const source = span("div", "deal-source", "");
+  if (deal.releaseTag) {
+    const dot = span("span", "deal-era-dot", "");
+    dot.setAttribute("aria-hidden", "true");
+    dot.style.background = eraColor(deal.releaseTag);
+    source.append(dot);
+  }
+  source.append(
+    document.createTextNode(
       attribution +
         " · " +
         deal.legs +
         (deal.legs === 1 ? " outcome" : " outcomes"),
     ),
-    span("h3", "market-name", deal.market),
   );
+  heading.append(source, span("h3", "market-name", deal.market));
+  const posStrip = renderPositionBadges(deal.positions);
+  if (posStrip) heading.append(posStrip);
   const result = span("div", "deal-result", "");
   result.append(
     span("strong", "pnl " + signClass(deal.pnl), cash(deal.pnl)),
@@ -311,11 +516,6 @@ function renderDealCard(deal) {
       ),
     );
   }
-  const moodKey = Object.hasOwn(moodLabels, h.mood)
-    ? h.mood
-    : deal.pnl < 0
-      ? "losing"
-      : "unrated";
   const face = span("div", "deal-face", "");
   const photo = document.createElement("img");
   photo.src = "moods/" + moodKey + ".webp";

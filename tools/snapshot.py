@@ -412,6 +412,42 @@ def belongs_to_period(legs, sizes, begin, purchases):
     )
 
 
+def _position_summary(
+    legs, settlement=None, *, include_mark=False, current_only=False
+):
+    summary = []
+    for row in legs:
+        outcome = row.get("outcome")
+        if not isinstance(outcome, str) or not outcome.strip():
+            continue
+        size_field = "current_size" if current_only else "total_size"
+        item = {
+            "outcome": outcome.strip(),
+            "shares": round(float(number(row[size_field])), 2),
+        }
+        if row.get("avg_price") is not None:
+            item["entry"] = round(float(number(row["avg_price"])), 4)
+        if not current_only:
+            leg_pnl = number(row["realized_pnl"])
+            if settlement is not None:
+                payout = settlement.payouts.get(row["token_id"])
+                if payout is not None:
+                    item["payout"] = round(float(payout), 4)
+                    if row["status"] != "CLOSED" and number(row["current_size"]) > 0:
+                        leg_pnl += number(row["current_size"]) * payout - number(
+                            row["total_cost_usdc"]
+                        )
+            item["pnl"] = int(round(leg_pnl * PNL_SCALE))
+        if (
+            include_mark
+            and number(row["current_size"]) > 0
+            and row.get("current_price") is not None
+        ):
+            item["mark"] = round(float(number(row["current_price"])), 4)
+        summary.append(item)
+    return summary
+
+
 def build(
     rows,
     method,
@@ -425,6 +461,7 @@ def build(
     tag=None,
     prior_periods=None,
     open_by_tag=None,
+    open_positions=None,
 ):
     markets = collections.defaultdict(list)
     for row in reconcile_positions(rows):
@@ -451,12 +488,6 @@ def build(
             raise ValueError("Settlement identity or chronology mismatch")
         marked = None
         material = any(number(r["current_size"]) >= DUST for r in legs)
-        if not settlement and material:
-            marked = price_rule_loss(legs)
-            if marked is None:
-                if release and open_by_tag is not None:
-                    open_by_tag[release] += 1
-                continue
         legs.sort(key=lambda row: (row["outcome_index"], row["token_id"]))
         last = max(int(r["last_event_at"]) for r in legs)
         if any(
@@ -467,6 +498,27 @@ def build(
         title = legs[0]["title"]
         if not isinstance(title, str) or not title.strip() or len(title) > 1000:
             raise ValueError("Market title unavailable")
+        if not settlement and material:
+            marked = price_rule_loss(legs)
+            if marked is None:
+                if release and open_by_tag is not None:
+                    open_by_tag[release] += 1
+                if open_positions is not None:
+                    held_legs = [r for r in legs if number(r["current_size"]) >= DUST]
+                    open_entry = {
+                        "market": title,
+                        "opened": min(int(r["first_entry_at"]) for r in legs),
+                        "updated": last,
+                        "verified": is_bot,
+                        "method": is_latest,
+                        "positions": _position_summary(
+                            held_legs, include_mark=True, current_only=True
+                        ),
+                    }
+                    if release:
+                        open_entry["releaseTag"] = release
+                    open_positions.append(open_entry)
+                continue
         pnl = sum(number(r["realized_pnl"]) for r in legs) * PNL_SCALE
         if pnl != pnl.to_integral_value():
             raise ValueError("Provider P&L precision changed")
@@ -491,6 +543,11 @@ def build(
             verified=is_bot,
             dust=not material and any(number(r["current_size"]) > 0 for r in legs),
         )
+        positions = _position_summary(
+            legs, settlement=settlement, include_mark=bool(marked)
+        )
+        if positions:
+            deal["positions"] = positions
         if release:
             deal["releaseTag"] = release
         if settlement and material:
@@ -619,6 +676,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
     activity = activity_by_market(wallet)
     history_jobs = []
     open_by_tag = collections.Counter()
+    open_positions = []
     result = build(
         rows,
         method,
@@ -628,6 +686,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         now,
         history_jobs=history_jobs,
         open_by_tag=open_by_tag,
+        open_positions=open_positions,
         tag=tag,
         prior_periods={
             name: (begin, purchases[name])
@@ -691,11 +750,13 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         key=lambda item: (item[1]["since"] or 0, item[1]["order"]),
         reverse=True,
     )
+    open_positions.sort(key=lambda r: (-r["opened"], r["market"]))
     return {
         **result,
         "tag": tag,
         "commit": commit or "",
         "tagActive": start is not None,
+        "openPositions": open_positions,
         "releaseScopes": [
             {
                 "tag": name,

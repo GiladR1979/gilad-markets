@@ -230,7 +230,13 @@ function updateSummary() {
   byId("ruleSummary").textContent = marked.length
     ? "Includes " + cash(sum(marked)) + " in provisional losses"
     : "All account activity";
-  setMoney("total", sum(results));
+  const accountTotal = sum(results);
+  setMoney("total", accountTotal);
+  const accountCard = byId("accountCard");
+  if (accountCard) {
+    accountCard.dataset.tone =
+      accountTotal > 0 ? "pos" : accountTotal < 0 ? "neg" : "flat";
+  }
 
   const heading = byId("latestHeading");
   const badge = byId("liveBadge");
@@ -256,8 +262,12 @@ function updateSummary() {
     const latestEl = byId("latest");
     latestEl.textContent = "Pending";
     latestEl.classList.remove("pos", "neg");
+    latestCard.dataset.tone = "flat";
   } else {
-    setMoney("latest", sum(featuredDeals));
+    const featuredTotal = sum(featuredDeals);
+    setMoney("latest", featuredTotal);
+    latestCard.dataset.tone =
+      featuredTotal > 0 ? "pos" : featuredTotal < 0 ? "neg" : "flat";
   }
 
   const label = featured ? featured.label : data.tag;
@@ -269,6 +279,26 @@ function updateSummary() {
     openMarketLabel(featured?.tag ?? data.tag);
 
   byId("count").textContent = results.length.toLocaleString("en-US");
+  const countBar = byId("countBar");
+  if (countBar) {
+    countBar.replaceChildren();
+    if (results.length) {
+      const wCount = results.filter((r) => r.pnl > 0).length;
+      const lCount = results.filter((r) => r.pnl < 0).length;
+      const fCount = results.length - wCount - lCount;
+      countBar.title = `${wCount} profitable · ${lCount} loss-making · ${fCount} break-even`;
+      for (const [cls, n] of [
+        ["win", wCount],
+        ["loss", lCount],
+        ["flat", fCount],
+      ]) {
+        if (!n) continue;
+        const seg = span("span", `count-seg ${cls}`, "");
+        seg.style.flexGrow = String(n);
+        countBar.append(seg);
+      }
+    }
+  }
   if (data.deals.length) {
     const earliest = Math.min(...data.deals.map((d) => d.closed));
     byId("firstClose").textContent =
@@ -443,8 +473,8 @@ function setWindowEnd(nextEnd, { updateApyNow = true } = {}) {
 function renderOutcomes(rows, win) {
   const won = rows.filter((r) => r.pnl > 0).length;
   const lost = rows.filter((r) => r.pnl < 0).length;
+  const flat = rows.length - lost - won;
   const winPct = rows.length ? (100 * won) / rows.length : 0;
-  const lossEnd = rows.length ? (100 * (lost + won)) / rows.length : 0;
   let periodText = "All time";
   if (days) {
     periodText = win.isLatest
@@ -455,10 +485,80 @@ function renderOutcomes(rows, win) {
   byId("winRate").textContent = rows.length ? Math.round(winPct) + "%" : "—";
   byId("wins").textContent = won;
   byId("losses").textContent = lost;
-  byId("flats").textContent = rows.length - lost - won;
-  byId("ring").style.background = rows.length
-    ? `conic-gradient(#32745a 0 ${winPct}%, #c48267 ${winPct}% ${lossEnd}%, #c4caba ${lossEnd}% 100%)`
-    : "#dfe4da";
+  byId("flats").textContent = flat;
+  const ringSvg = byId("ringSvg");
+  if (!ringSvg) return;
+  ringSvg.replaceChildren();
+  const radius = 40;
+  const circ = 2 * Math.PI * radius;
+  svg(
+    "circle",
+    {
+      cx: 50,
+      cy: 50,
+      r: radius,
+      fill: "none",
+      stroke: "#e1e6db",
+      "stroke-width": 11,
+    },
+    ringSvg,
+  );
+  if (!rows.length) return;
+  const group = svg("g", { transform: "rotate(-90 50 50)" }, ringSvg);
+  let offset = 0;
+  for (const [count, stroke] of [
+    [won, "#247053"],
+    [lost, "#bf4d3b"],
+    [flat, "#c2c9b6"],
+  ]) {
+    if (!count) continue;
+    const len = (count / rows.length) * circ;
+    svg(
+      "circle",
+      {
+        cx: 50,
+        cy: 50,
+        r: radius,
+        fill: "none",
+        stroke,
+        "stroke-width": 11,
+        "stroke-dasharray": `${len.toFixed(3)} ${circ.toFixed(3)}`,
+        "stroke-dashoffset": (-offset).toFixed(3),
+      },
+      group,
+    );
+    offset += len;
+  }
+}
+
+function renderScrubberSpark(bounds) {
+  const spark = byId("scrubberSpark");
+  if (!spark) return;
+  spark.replaceChildren();
+  const series = performanceSeries(scoped, -Infinity, bounds.maxTs).points;
+  if (!series.length) return;
+  const { minTs, maxTs } = bounds;
+  const totalSpan = Math.max(1, maxTs - minTs);
+  const pts = [{ t: minTs, v: 0 }, ...series, { t: maxTs, v: series[series.length - 1].v }];
+  let low = 0;
+  let high = 0;
+  for (const p of pts) {
+    low = Math.min(low, p.v);
+    high = Math.max(high, p.v);
+  }
+  const range = Math.max(1, high - low);
+  const sx = (t) => clamp(((t - minTs) / totalSpan) * 100, 0, 100);
+  const sy = (v) => 21 - ((v - low) / range) * 18;
+  const zy = sy(0);
+  svg(
+    "line",
+    { x1: 0, x2: 100, y1: zy.toFixed(2), y2: zy.toFixed(2), class: "scrubber-zero" },
+    spark,
+  );
+  const d = pts
+    .map((p, i) => (i ? "L" : "M") + sx(p.t).toFixed(2) + " " + sy(p.v).toFixed(2))
+    .join(" ");
+  svg("path", { d, fill: "none", class: "scrubber-line" }, spark);
 }
 
 function renderWindowNav(win) {
@@ -489,6 +589,7 @@ function renderWindowNav(win) {
     seg.style.background = era.color;
     erasEl.append(seg);
   }
+  renderScrubberSpark(win.bounds);
   const thumb = byId("scrubberThumb");
   const leftFrac = clamp((win.start - minTs) / totalSpan, 0, 1);
   const rightFrac = clamp((win.end - minTs) / totalSpan, 0, 1);
@@ -827,30 +928,42 @@ function draw() {
   const y = (v) =>
     bottom - ((bottom - top) * (v / data.unit - low)) / (high - low);
 
-  const defs = svg("defs", {}, plot),
-    grad = svg(
-      "linearGradient",
-      {
-        id: "wash",
-        x1: 0,
-        y1: 0,
-        x2: 0,
-        y2: 1,
-        gradientUnits: "objectBoundingBox",
-      },
-      defs,
-    );
-  const washColor = neg ? "#c46250" : "#62a280";
-  svg(
-    "stop",
-    { offset: "0%", "stop-color": washColor, "stop-opacity": 0.23 },
-    grad,
+  const defs = svg("defs", {}, plot);
+  const zeroStop = clamp((y(0) - top) / Math.max(1, bottom - top), 0, 1);
+  const zeroPct = (zeroStop * 100).toFixed(2) + "%";
+  const grad = svg(
+    "linearGradient",
+    {
+      id: "wash",
+      x1: 0,
+      y1: top,
+      x2: 0,
+      y2: bottom,
+      gradientUnits: "userSpaceOnUse",
+    },
+    defs,
   );
-  svg(
-    "stop",
-    { offset: "100%", "stop-color": washColor, "stop-opacity": 0.025 },
-    grad,
+  svg("stop", { offset: "0%", "stop-color": "#237356", "stop-opacity": 0.25 }, grad);
+  svg("stop", { offset: zeroPct, "stop-color": "#237356", "stop-opacity": 0.04 }, grad);
+  svg("stop", { offset: zeroPct, "stop-color": "#b54534", "stop-opacity": 0.04 }, grad);
+  svg("stop", { offset: "100%", "stop-color": "#b54534", "stop-opacity": 0.24 }, grad);
+
+  const lineGrad = svg(
+    "linearGradient",
+    {
+      id: "lineGrad",
+      x1: 0,
+      y1: top,
+      x2: 0,
+      y2: bottom,
+      gradientUnits: "userSpaceOnUse",
+    },
+    defs,
   );
+  svg("stop", { offset: "0%", "stop-color": "#237356" }, lineGrad);
+  svg("stop", { offset: zeroPct, "stop-color": "#237356" }, lineGrad);
+  svg("stop", { offset: zeroPct, "stop-color": "#b54534" }, lineGrad);
+  svg("stop", { offset: "100%", "stop-color": "#b54534" }, lineGrad);
 
   layoutAndDrawEraTags(plot, visibleEras, {
     start,
@@ -922,21 +1035,36 @@ function draw() {
     {
       d: path,
       fill: "none",
-      stroke: neg ? "#a44636" : "#347457",
-      "stroke-width": 2.4,
+      stroke: "url(#lineGrad)",
+      "stroke-width": 2.6,
       "stroke-linejoin": "round",
+      "stroke-linecap": "round",
     },
     plot,
   );
+  if (win.isLatest) {
+    svg(
+      "circle",
+      {
+        class: "end-pulse",
+        cx: right,
+        cy: y(total),
+        r: 9,
+        fill: neg ? "#b54534" : "#237356",
+        "fill-opacity": 0.2,
+      },
+      plot,
+    );
+  }
   svg(
     "circle",
     {
       cx: right,
       cy: y(total),
-      r: 4.2,
-      fill: neg ? "#923a2c" : "#2e6b51",
+      r: 4.5,
+      fill: neg ? "#a44636" : "#237356",
       stroke: "white",
-      "stroke-width": 1.8,
+      "stroke-width": 2,
     },
     plot,
   );
@@ -1216,6 +1344,26 @@ function renderList() {
     : "0 deals";
 }
 
+function renderOpenPositions() {
+  const panel = byId("openPanel");
+  const rowsEl = byId("openRows");
+  if (!panel || !rowsEl) return;
+  const allOpen = data?.openPositions ?? [];
+  const items = allOpen.filter((item) => {
+    if (activeScope === "all") return true;
+    if (activeScope === "verified") return item.verified;
+    return item.releaseTag === activeScope;
+  });
+  panel.hidden = !items.length;
+  rowsEl.replaceChildren();
+  if (!items.length) return;
+  byId("openSubtitle").textContent =
+    `${scopeDisplayName(activeScope)} · Entry, live mark & active shares`;
+  byId("openMeta").textContent =
+    `${items.length} open ${items.length === 1 ? "market" : "markets"}`;
+  for (const item of items) rowsEl.append(renderOpenPositionCard(item));
+}
+
 function filterList(preservePage = false) {
   if (!data) return;
   const term = byId("search").value.toLocaleLowerCase().trim(),
@@ -1232,7 +1380,16 @@ function filterList(preservePage = false) {
           closeReason(r) === "settlement") ||
         (result === "win" && r.pnl > 0) ||
         (result === "loss" && r.pnl < 0) ||
-        (result === "flat" && r.pnl === 0)),
+        (result === "flat" && r.pnl === 0) ||
+        (result === "yes" &&
+          r.positions?.some(
+            (p) => classifyOutcome(p.outcome).kind === "pos-yes",
+          )) ||
+        (result === "no" &&
+          r.positions?.some(
+            (p) => classifyOutcome(p.outcome).kind === "pos-no",
+          )) ||
+        (result === "paired" && (r.positions?.length ?? r.legs) > 1)),
   );
   const maxPage = Math.max(0, Math.ceil(visible.length / pageSize) - 1);
   page = preservePage === true ? Math.min(page, maxPage) : 0;
@@ -1304,6 +1461,7 @@ function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
     `${scopeDisplayName(activeScope)} · ${scoped.length} counted${openMarketLabel(activeScope)} · Newest first · Your local time`;
   syncUrlTag(activeScope);
   draw();
+  renderOpenPositions();
   filterList(preservePage === true);
 }
 

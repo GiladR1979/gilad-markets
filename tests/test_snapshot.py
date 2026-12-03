@@ -283,3 +283,75 @@ def test_snapshot_bumps_checked_for_bounded_positive_clock_skew(tmp_path, monkey
             "openMarkets": 0,
         }
     ]
+
+
+def test_positions_and_open_positions_summary():
+    paired_yes = dict(
+        leg("p1", "py", "1.2", bought="10", entered=100, closed=140),
+        title="Paired binary market",
+        outcome="Yes",
+        avg_price="0.45",
+    )
+    paired_no = dict(
+        leg("p1", "pn", "-0.4", bought="4", entered=105, closed=140),
+        outcome_index=1,
+        title="Paired binary market",
+        outcome="No",
+        avg_price="0.55",
+    )
+    open_no = dict(
+        leg("op1", "on", "0", quantity="12.5", bought="12.5", entered=180, closed=190),
+        title="Active open market",
+        status="OPEN",
+        outcome="No",
+        outcome_index=1,
+        avg_price="0.42",
+        current_price="0.58",
+    )
+    prov_down = dict(
+        leg("pr1", "pd", "0", quantity="8", bought="8", entered=150, closed=160),
+        title="Crashed position",
+        status="OPEN",
+        outcome="Down",
+        outcome_index=1,
+        avg_price="0.5",
+        current_price="0.004",
+        total_cost_usdc="4",
+    )
+    open_positions = []
+    open_by_tag = Counter()
+    sizes = {("op1", "on"): 12_500_000}
+    latest = {("op1", "on"): 12_500_000}
+    result = build(
+        [paired_yes, paired_no, open_no, prov_down],
+        "OddsBot",
+        170,
+        sizes,
+        latest,
+        200,
+        tag="OddsBot",
+        open_by_tag=open_by_tag,
+        open_positions=open_positions,
+        settlements={"p1": Settlement(140, {"py": Decimal(1), "pn": Decimal(0)})},
+    )
+    assert result["deals"][0]["positions"] == [
+        {"outcome": "Yes", "shares": 10.0, "entry": 0.45, "payout": 1.0, "pnl": 12000},
+        {"outcome": "No", "shares": 4.0, "entry": 0.55, "payout": 0.0, "pnl": -4000},
+    ]
+    assert result["provisional"][0]["positions"] == [
+        {"outcome": "Down", "shares": 8.0, "entry": 0.5, "pnl": 0, "mark": 0.004}
+    ]
+    assert open_by_tag["OddsBot"] == 1
+    assert open_positions == [
+        {
+            "market": "Active open market",
+            "opened": 180,
+            "updated": 190,
+            "verified": True,
+            "method": True,
+            "releaseTag": "OddsBot",
+            "positions": [
+                {"outcome": "No", "shares": 12.5, "entry": 0.42, "mark": 0.58}
+            ],
+        }
+    ]
