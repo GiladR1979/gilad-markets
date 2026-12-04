@@ -10,9 +10,11 @@ from pathlib import Path
 if __package__:
     from .comments import approved_comments
     from .snapshot import snapshot
+    from .solana_snapshot import solana_snapshot
 else:
     from comments import approved_comments
     from snapshot import snapshot
+    from solana_snapshot import solana_snapshot
 
 
 PUBLIC_REPO = "repos/GiladR1979/gilad-markets"
@@ -71,20 +73,67 @@ def publish_json(gh, endpoint, previous, data, message):
     encoded = (
         json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
     ).encode()
+    body = {
+        "message": message,
+        "branch": "main",
+        "content": base64.b64encode(encoded).decode("ascii"),
+    }
+    if previous is not None:
+        body["sha"] = previous["sha"]
     result = github(
         gh,
         endpoint,
-        body={
-            "message": message,
-            "branch": "main",
-            "sha": previous["sha"],
-            "content": base64.b64encode(encoded).decode("ascii"),
-        },
+        body=body,
     )
     verified = github(gh, endpoint + "?ref=" + result["commit"]["sha"])
     if snapshot_bytes(gh, verified) != encoded:
         raise ValueError("Published snapshot verification failed")
     print("Verified published snapshot " + result["commit"]["sha"][:12])
+
+
+def _comparable_solana(doc):
+    wallet = doc.get("wallet") or {}
+    return {
+        "solBalance": wallet.get("solBalance"),
+        "fundedSol": wallet.get("fundedSol"),
+        "externalFlows": doc.get("externalFlows"),
+        "openPositions": [
+            {k: v for k, v in row.items() if k not in {"markPrice", "markValueUsd", "unrealizedPnl", "returnPct"}}
+            for row in (doc.get("openPositions") or [])
+        ],
+        "deals": doc.get("deals"),
+    }
+
+
+def refresh_solana(gh):
+    wallet_file = Path(__file__).resolve().parents[1] / ".local" / "solana-wallet.txt"
+    if not wallet_file.is_file():
+        return
+    wallet = wallet_file.read_text(encoding="utf-8").strip()
+    if not wallet:
+        return
+    endpoint = PUBLIC_REPO + "/contents/docs/solana.json"
+    previous = None
+    old = None
+    try:
+        previous = github(gh, endpoint + "?ref=main")
+        old = json.loads(snapshot_bytes(gh, previous))
+    except RuntimeError:
+        previous = None
+        old = None
+    new = solana_snapshot(wallet)
+    if old is not None:
+        if new["checked"] < old["checked"]:
+            raise ValueError("Publisher clock predates the published Solana snapshot")
+        core_changed = _comparable_solana(new) != _comparable_solana(old)
+        spot_moved = abs(
+            (new.get("wallet") or {}).get("solPriceUsd", 0)
+            - (old.get("wallet") or {}).get("solPriceUsd", 0)
+        ) >= 0.5
+        if not core_changed and not spot_moved and new["checked"] - old["checked"] < 3600:
+            print("Checked. Published Solana data is current.")
+            return
+    publish_json(gh, endpoint, previous, new, "Refresh Solana bot performance")
 
 
 def refresh_comments(gh):
@@ -126,5 +175,10 @@ if __name__ == "__main__":
     except Exception as exc:
         # HTTP exceptions may contain the request URL and account identifier.
         print("Snapshot refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
+        failed = True
+    try:
+        refresh_solana(args.gh)
+    except Exception as exc:
+        print("Solana refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
         failed = True
     sys.exit(int(failed))

@@ -10,13 +10,14 @@
     />
     <title>האם הגלעד מליונר? · Gilad Markets</title>
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="dashboard.css?v=v3-positions" />
-    <script src="comments.js?v=v3-positions" defer></script>
-    <script src="deal-cards.js?v=v3-positions" defer></script>
+    <link rel="stylesheet" href="dashboard.css?v=v4-solana" />
+    <script src="comments.js?v=v4-solana" defer></script>
+    <script src="deal-cards.js?v=v4-solana" defer></script>
     <script src="deal-performance.js" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
-    <script src="apy-card.js?v=v3-positions" defer></script>
-    <script src="dashboard.js?v=v3-positions" defer></script>
+    <script src="apy-card.js?v=v4-solana" defer></script>
+    <script src="dashboard.js?v=v4-solana" defer></script>
+    <script src="solana.js?v=v4-solana" defer></script>
   </head>
   <body>
     <a class="skip" href="#performance">Skip to performance</a>
@@ -27,7 +28,7 @@
         >
         <nav aria-label="Main">
           <a href="#overview">Overview</a><a href="#ledger">Deals</a>
-          <a href="#comments">Comments</a>
+          <a href="#solana">SOL Bot</a><a href="#comments">Comments</a>
         </nav>
         <button id="about" class="about" type="button">
           <span aria-hidden="true">ⓘ</span> Data notes
@@ -334,6 +335,237 @@
           </div>
         </div>
       </section>
+      <section id="solana" class="solana-section" aria-labelledby="solana-title">
+        <div class="section-bar sol-section-bar">
+          <div class="sol-title-wrap">
+            <span class="sol-kicker">CRYPTO · SOLANA SPOT</span>
+            <div class="sol-title-row">
+              <h2 id="solana-title">Grok Night Desk</h2>
+              <span id="solLiveBadge" class="live-pill"><i></i>LIVE</span>
+            </div>
+          </div>
+          <div id="solStatusMeta" class="version-meta">
+            Checking Solana snapshot…
+          </div>
+        </div>
+        <section class="stats sol-stats" aria-label="Solana bot summary">
+          <article class="stat" id="solPnlCard">
+            <div class="stat-top">
+              <span>SOL Bot P&amp;L</span
+              ><span class="glyph sol-glyph" aria-hidden="true">◎</span>
+            </div>
+            <div class="big" id="solPnl">—</div>
+            <p id="solPnlSub">Waiting for Solana snapshot</p>
+          </article>
+          <article class="stat" id="solEquityCard">
+            <div class="stat-top">
+              <span>Live Wallet Equity</span
+              ><span class="glyph gold" data-icon="wallet"></span>
+            </div>
+            <div class="big" id="solEquity">—</div>
+            <p id="solEquitySub">Checking SOL balance…</p>
+          </article>
+          <article class="stat" id="solCountCard">
+            <div class="stat-top">
+              <span>SOL Deals</span
+              ><span class="glyph" data-icon="layers"></span>
+            </div>
+            <div class="big" id="solCount">—</div>
+            <div id="solCountBar" class="count-bar" aria-hidden="true"></div>
+            <p id="solCountSub">Realized closed deals · on-chain ledger</p>
+          </article>
+        </section>
+        <section
+          class="charts sol-charts"
+          aria-label="Solana bot charts and estimated yield"
+        >
+          <div class="panel chart-card">
+            <div class="panel-head">
+              <div>
+                <h3>Solana cumulative profit</h3>
+                <p id="solChartSubtitle">
+                  Realized USD P&amp;L across closed Solana trades
+                </p>
+              </div>
+              <div class="ranges" role="group" aria-label="Solana chart range">
+                <button type="button" data-sol-days="1" aria-pressed="false">
+                  1D
+                </button>
+                <button type="button" data-sol-days="3" aria-pressed="false">
+                  3D
+                </button>
+                <button type="button" data-sol-days="7" aria-pressed="false">
+                  7D
+                </button>
+                <button type="button" data-sol-days="30" aria-pressed="false">
+                  30D
+                </button>
+                <button type="button" data-sol-days="0" aria-pressed="true">
+                  All
+                </button>
+              </div>
+            </div>
+            <div class="chart-wrap" id="solPlotWrap">
+              <svg
+                role="img"
+                tabindex="0"
+                id="solPlot"
+                aria-label="Cumulative Solana realized profit, US dollars."
+              ></svg>
+              <output class="tip" id="solTip" hidden></output>
+            </div>
+            <div class="chart-foot">
+              <span><i class="line-key sol-line-key"></i> Net realized P&amp;L</span
+              ><span id="solWindowResult">—</span>
+            </div>
+          </div>
+          <article
+            class="panel apy-card"
+            id="solApy"
+            aria-labelledby="sol-apy-heading"
+            data-tier="unavailable"
+          >
+            <div class="apy-portrait">
+              <img
+                id="sol-apy-image"
+                width="1024"
+                height="1536"
+                alt=""
+                decoding="async"
+                hidden
+              />
+              <div class="apy-overlay">
+                <h3 id="sol-apy-heading">Estimated SOL bankroll APY</h3>
+                <output id="sol-apy-value" aria-labelledby="sol-apy-heading"
+                  >—</output
+                >
+              </div>
+            </div>
+            <div class="apy-caption">
+              <p id="sol-apy-sample" role="status">Reading Solana history…</p>
+              <details id="sol-apy-details">
+                <summary>Calculation details</summary>
+                <dl id="sol-apy-inputs" hidden>
+                  <div>
+                    <dt>Starting wallet equity</dt>
+                    <dd id="sol-apy-equity"></dd>
+                  </div>
+                  <div id="sol-apy-equity-at-row" hidden>
+                    <dt>Equity observed</dt>
+                    <dd><time id="sol-apy-equity-at"></time></dd>
+                  </div>
+                  <div>
+                    <dt>Net SOL deal P&amp;L</dt>
+                    <dd id="sol-apy-pnl"></dd>
+                  </div>
+                  <div>
+                    <dt>Net external funding</dt>
+                    <dd id="sol-apy-funding"></dd>
+                  </div>
+                  <div id="sol-apy-period-return-row" hidden>
+                    <dt id="sol-apy-return-label">Period return</dt>
+                    <dd id="sol-apy-period-return"></dd>
+                  </div>
+                  <div>
+                    <dt id="sol-apy-period-label">Observed period</dt>
+                    <dd id="sol-apy-period"></dd>
+                  </div>
+                </dl>
+                <p>
+                  Solana bot APY is computed independently from the Polymarket
+                  account using the bot’s starting SOL wallet equity, dated
+                  on-chain deposits or withdrawals, and realized Solana trade
+                  proceeds net of priority/swap fees.
+                </p>
+              </details>
+            </div>
+          </article>
+          <div class="panel outcome sol-outcome">
+            <h3>SOL deal outcomes</h3>
+            <p id="solOutcomePeriod">All time</p>
+            <div class="ring" id="solRing">
+              <svg id="solRingSvg" viewBox="0 0 100 100" aria-hidden="true"></svg>
+              <div class="ring-center">
+                <strong id="solWinRate">—</strong><span>Win rate</span>
+              </div>
+            </div>
+            <dl>
+              <div>
+                <dt><i class="dot wins"></i>Profitable</dt>
+                <dd id="solWins">—</dd>
+              </div>
+              <div>
+                <dt><i class="dot losses"></i>Loss-making</dt>
+                <dd id="solLosses">—</dd>
+              </div>
+              <div>
+                <dt><i class="dot flats"></i>Break-even</dt>
+                <dd id="solFlats">—</dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+        <section
+          id="solOpenPanel"
+          class="panel open-panel sol-open-panel"
+          aria-labelledby="sol-open-title"
+        >
+          <div class="panel-head open-head">
+            <div>
+              <h3 id="sol-open-title">Active SOL positions</h3>
+              <p id="solOpenSubtitle">
+                Live token holdings, entry cost &amp; mark-to-market
+              </p>
+            </div>
+            <span id="solOpenMeta" class="open-meta">Checking…</span>
+          </div>
+          <ol
+            id="solOpenRows"
+            class="open-rows"
+            aria-label="Active Solana positions"
+          ></ol>
+          <div id="solOpenEmpty" class="sol-standby" hidden></div>
+        </section>
+        <section
+          id="solLedger"
+          class="panel ledger sol-ledger"
+          aria-labelledby="sol-ledger-title"
+        >
+          <div class="panel-head">
+            <div>
+              <h3 id="sol-ledger-title" tabindex="-1">SOL deal ledger</h3>
+              <p id="solLedgerDesc">Round-trip Solana trades · Newest first</p>
+            </div>
+            <div class="ledger-controls">
+              <label class="search"
+                ><span data-icon="search"></span
+                ><input
+                  id="solSearch"
+                  type="search"
+                  placeholder="Search tokens"
+                  aria-label="Search Solana tokens"
+              /></label>
+              <label class="select"
+                ><span class="visually-hidden">Filter Solana deals</span
+                ><select id="solResult">
+                  <option value="all">All SOL deals</option>
+                  <option value="win">Profitable</option>
+                  <option value="loss">Loss-making</option>
+                  <option value="flat">Break-even</option>
+                </select></label
+              >
+            </div>
+          </div>
+          <ol id="solRows" class="sol-rows" aria-label="Closed Solana deals"></ol>
+          <div class="pagination">
+            <span id="solPageInfo" role="status">Loading Solana deals…</span>
+            <div>
+              <button type="button" id="solPrev" disabled>Previous</button
+              ><button type="button" id="solNext" disabled>Next</button>
+            </div>
+          </div>
+        </section>
+      </section>
       <section
         id="comments"
         class="panel comments"
@@ -443,6 +675,14 @@
         percentage of the total dollars invested. A drop under 5% is Smooth, 5%
         to under 15% is Troubling, and 15% or more is Nerve-wracking. When too
         few prices are available to rate the ride, the portrait is neutral.
+      </p>
+      <h3>What about the Crypto SOL Bot?</h3>
+      <p>
+        Grok Night Desk trades spot tokens on Solana separately from the
+        Polymarket account. Its P&amp;L, active holdings, closed deals,
+        external SOL deposits or withdrawals, and money-weighted bankroll APY
+        are reconstructed directly from confirmed on-chain balance changes net
+        of swap and network fees and kept separate from Polymarket metrics.
       </p>
       <h3>How fresh is the data?</h3>
       <p>

@@ -668,7 +668,8 @@ footer {
   font-weight: 600;
   letter-spacing: 0.015em;
 }
-#apy-value {
+#apy-value,
+#sol-apy-value {
   display: block;
   margin-top: 0.08em;
   font-size: clamp(1.15rem, var(--apy-value-size, 16cqi), 4.8rem);
@@ -682,41 +683,49 @@ footer {
   min-height: 120px;
   background: radial-gradient(ellipse 90% 140% at 0% 110%, #244c37, #142f2b 75%);
 }
-.apy-card[data-tier="unavailable"] #apy-value {
+.apy-card[data-tier="unavailable"] #apy-value,
+.apy-card[data-tier="unavailable"] #sol-apy-value {
   font-size: 2rem;
   color: #c7d9d1;
 }
 .apy-caption {
   padding: 15px clamp(15px, 1.4vw, 22px);
 }
-#apy-sample {
+#apy-sample,
+#sol-apy-sample {
   font-size: 0.92rem;
   font-weight: 650;
 }
-#apy-details {
+#apy-details,
+#sol-apy-details {
   margin-top: 4px;
   font-size: 0.84rem;
   color: var(--muted);
 }
-#apy-details summary {
+#apy-details summary,
+#sol-apy-details summary {
   width: fit-content;
   cursor: pointer;
   padding-block: 3px;
   font-weight: 550;
 }
-#apy-details summary:focus-visible {
+#apy-details summary:focus-visible,
+#sol-apy-details summary:focus-visible {
   outline: 3px solid #887426;
   outline-offset: 3px;
 }
-#apy-details p {
+#apy-details p,
+#sol-apy-details p {
   margin-top: 9px;
 }
-#apy-inputs {
+#apy-inputs,
+#sol-apy-inputs {
   border-block: 1px solid var(--rule);
   margin-top: 8px;
   padding: 7px 0;
 }
-#apy-inputs > div {
+#apy-inputs > div,
+#sol-apy-inputs > div {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -724,17 +733,20 @@ footer {
   gap: 2px 12px;
   padding-block: 3px;
 }
-#apy-inputs dt {
+#apy-inputs dt,
+#sol-apy-inputs dt {
   flex-shrink: 0;
 }
-#apy-inputs dd {
+#apy-inputs dd,
+#sol-apy-inputs dd {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   text-align: end;
   margin-left: auto;
   white-space: nowrap;
 }
-#apy-inputs #apy-period {
+#apy-inputs #apy-period,
+#sol-apy-inputs #sol-apy-period {
   white-space: normal;
   text-wrap: balance;
 }
@@ -810,7 +822,8 @@ select,
   position: relative;
   margin: 14px 0 4px;
 }
-#plot {
+#plot,
+#solPlot {
   width: 100%;
   height: 100%;
   display: block;
@@ -824,13 +837,15 @@ select,
   cursor: grabbing;
   user-select: none;
 }
-#plot text {
+#plot text,
+#solPlot text {
   font:
     12px "DM Sans",
     sans-serif;
   fill: #5d6c62;
 }
-#plot .empty-chart {
+#plot .empty-chart,
+#solPlot .empty-chart {
   font-size: 14px;
 }
 .era-pill {
@@ -1064,7 +1079,8 @@ select,
   display: grid;
   place-items: center;
 }
-#ringSvg {
+#ringSvg,
+#solRingSvg {
   width: 100%;
   height: 100%;
   display: block;
@@ -2190,5 +2206,204 @@ dialog > p:last-child {
   .live-pill i,
   .live-dot {
     animation: none;
+  }
+}
+/* Crypto SOL Bot section (Grok Night Desk) */
+.solana-section {
+  margin-top: 38px;
+  padding-top: 28px;
+  border-top: 2px dashed #cdd5c6;
+}
+.sol-section-bar {
+  margin: 0 0 14px;
+  align-items: flex-end;
+  gap: 10px 16px;
+}
+.sol-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sol-kicker {
+  font-size: 0.72rem;
+  font-weight: 760;
+  letter-spacing: 0.13em;
+  color: #5b46c4;
+}
+.sol-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sol-glyph {
+  background: #efecfc;
+  border-color: #dcd5fa;
+  color: #5b46c4;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.sol-stats {
+  margin-bottom: 14px;
+}
+.sol-charts {
+  margin-top: 0;
+}
+.sol-open-panel {
+  border-color: #cfcde8;
+  background: linear-gradient(180deg, #faf9fe 0%, var(--card) 100%);
+}
+.sol-open-panel .open-head {
+  border-bottom-color: #e6e4f2;
+}
+.sol-open-panel .open-head h3 {
+  font-size: 1.24rem;
+}
+.sol-standby {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 18px 24px 20px;
+  font-size: 0.92rem;
+  color: var(--ink);
+  background: #f5f4fb;
+}
+.sol-standby strong {
+  color: #20392f;
+}
+.sol-standby-sub {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.sol-badge-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6c52e0;
+  flex: none;
+}
+.sol-card-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sol-token-name {
+  font-weight: 500;
+  font-size: 0.88em;
+  color: var(--muted);
+}
+.sol-open-pnl {
+  font-size: 1.08rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pos-long {
+  background: #e9f5ef;
+  border-color: #a9d9bf;
+  color: #11573b;
+}
+.sol-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-top: 8px;
+  border-top: 1px solid #e6eae2;
+  font-size: 0.77rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sol-ledger {
+  margin-top: 20px;
+}
+.sol-ledger > .panel-head h3 {
+  font-size: 1.32rem;
+}
+.sol-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px;
+  margin: 0;
+  list-style: none;
+  background: #eff2ea;
+  border-block: 1px solid #d9ded2;
+}
+.sol-rows .empty {
+  grid-column: 1 / -1;
+}
+.sol-deal {
+  gap: 8px;
+}
+.sol-deal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.sol-deal-title-col {
+  min-width: 0;
+}
+.sol-market {
+  margin: 4px 0 2px;
+}
+.sol-deal-pnl-col {
+  text-align: right;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.sol-pnl-sub {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sol-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f8f3;
+  border: 1px solid #e2e7dc;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.sol-metrics-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.sol-metric-label {
+  font-size: 0.68rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+@media (max-width: 779px) {
+  .sol-rows {
+    grid-template-columns: 1fr;
+    padding: 12px;
+    gap: 12px;
+  }
+  .sol-standby {
+    padding: 14px 16px 16px;
+  }
+}
+@media (max-width: 410px) {
+  .sol-deal-head {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sol-deal-pnl-col {
+    align-items: flex-start;
+    text-align: left;
   }
 }
