@@ -412,6 +412,19 @@ def belongs_to_period(legs, sizes, begin, purchases):
     )
 
 
+def is_material_holding(row):
+    size = number(row["current_size"])
+    if size < DUST:
+        return False
+    if (
+        row["status"] == "CLOSED"
+        and row.get("current_value") is not None
+        and number(row["current_value"]) < DUST
+    ):
+        return False
+    return True
+
+
 def _position_summary(
     legs, settlement=None, *, include_mark=False, current_only=False
 ):
@@ -487,7 +500,7 @@ def build(
         ):
             raise ValueError("Settlement identity or chronology mismatch")
         marked = None
-        material = any(number(r["current_size"]) >= DUST for r in legs)
+        material = any(is_material_holding(r) for r in legs)
         legs.sort(key=lambda row: (row["outcome_index"], row["token_id"]))
         last = max(int(r["last_event_at"]) for r in legs)
         if any(
@@ -504,7 +517,11 @@ def build(
                 if release and open_by_tag is not None:
                     open_by_tag[release] += 1
                 if open_positions is not None:
-                    held_legs = [r for r in legs if number(r["current_size"]) >= DUST]
+                    held_legs = [r for r in legs if is_material_holding(r)]
+                    closed_legs = [r for r in legs if not is_material_holding(r)]
+                    realized_pnl = int(
+                        round(sum(number(r["realized_pnl"]) for r in legs) * PNL_SCALE)
+                    )
                     open_entry = {
                         "market": title,
                         "opened": min(int(r["first_entry_at"]) for r in legs),
@@ -515,6 +532,25 @@ def build(
                             held_legs, include_mark=True, current_only=True
                         ),
                     }
+                    if realized_pnl:
+                        open_entry["realizedPnl"] = realized_pnl
+                    valued_legs = [
+                        r
+                        for r in held_legs
+                        if r.get("current_price") is not None
+                        and r.get("total_cost_usdc") is not None
+                    ]
+                    if valued_legs:
+                        unrealized = sum(
+                            number(r["current_size"]) * number(r["current_price"])
+                            - number(r["total_cost_usdc"])
+                            for r in valued_legs
+                        )
+                        open_entry["unrealizedPnl"] = int(round(unrealized * PNL_SCALE))
+                    if closed_legs:
+                        closed_summary = _position_summary(closed_legs)
+                        if closed_summary:
+                            open_entry["closedPositions"] = closed_summary
                     if release:
                         open_entry["releaseTag"] = release
                     open_positions.append(open_entry)

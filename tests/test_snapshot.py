@@ -355,3 +355,77 @@ def test_positions_and_open_positions_summary():
             ],
         }
     ]
+
+
+def test_provider_closed_sub_cent_dust_counts_as_closed_deal():
+    closed_dust = dict(
+        leg("d1", "td1", "7.7908", quantity="0.0123", bought="34.3223", entered=100, closed=150),
+        title="Ethereum above 1400",
+        status="CLOSED",
+        outcome="No",
+        outcome_index=1,
+        avg_price="0.4724",
+        current_price="0.763",
+        current_value="0.0094",
+    )
+    open_positions = []
+    open_by_tag = Counter()
+    sizes = {("d1", "td1"): 34_322_300}
+    result = build(
+        [closed_dust],
+        "OddsBot",
+        90,
+        sizes,
+        sizes,
+        200,
+        tag="OddsBot",
+        open_by_tag=open_by_tag,
+        open_positions=open_positions,
+    )
+    assert len(result["deals"]) == 1
+    assert result["deals"][0]["market"] == "Ethereum above 1400"
+    assert result["deals"][0]["pnl"] == 77908
+    assert result["deals"][0]["dust"] is True
+    assert open_positions == []
+    assert open_by_tag["OddsBot"] == 0
+
+
+def test_open_market_surfaces_realized_unrealized_and_closed_legs():
+    closed_no = dict(
+        leg("m1", "mn", "3.2486", quantity="0", bought="24.05", entered=100, closed=130),
+        title="Bitcoin above 50k",
+        status="CLOSED",
+        outcome="No",
+        outcome_index=1,
+        avg_price="0.4024",
+    )
+    open_yes = dict(
+        leg("m1", "my", "0", quantity="51.68", bought="51.68", entered=120, closed=140),
+        title="Bitcoin above 50k",
+        status="OPEN",
+        outcome="Yes",
+        outcome_index=0,
+        avg_price="0.1249",
+        current_price="0.2",
+        total_cost_usdc="6.51642",
+    )
+    open_positions = []
+    sizes = {("m1", "mn"): 24_050_000, ("m1", "my"): 51_680_000}
+    result = build(
+        [closed_no, open_yes],
+        "OddsBot",
+        90,
+        sizes,
+        sizes,
+        200,
+        tag="OddsBot",
+        open_positions=open_positions,
+    )
+    assert result["deals"] == []
+    assert len(open_positions) == 1
+    item = open_positions[0]
+    assert item["realizedPnl"] == 32486
+    assert item["unrealizedPnl"] == int(round((51.68 * 0.2 - 6.51642) * 10_000))
+    assert item["closedPositions"] == [
+        {"outcome": "No", "shares": 24.05, "entry": 0.4024, "pnl": 32486}
+    ]

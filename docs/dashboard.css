@@ -1378,6 +1378,36 @@ select,
   background: #e0ebfc;
   border-color: #95b8e9;
 }
+.pos-badge.is-closed-leg {
+  opacity: 0.85;
+  border-style: dashed;
+}
+.open-pnl-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.open-pnl-chip {
+  font-size: 0.74rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eff2eb;
+  border: 1px solid #d9dfd3;
+  color: var(--muted);
+}
+.open-pnl-chip.pos {
+  background: #eaf5ef;
+  border-color: #bce0cb;
+  color: #155c3e;
+}
+.open-pnl-chip.neg {
+  background: #fcefEC;
+  border-color: #ebc2b9;
+  color: #962f20;
+}
 .ledger {
   margin: 23px 0 0;
   overflow: hidden;

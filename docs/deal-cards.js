@@ -139,7 +139,42 @@ function renderOpenPositionCard(item) {
   const title = span("h3", "open-market", item.market);
   card.append(head, title);
   const badges = renderPositionBadges(item.positions, { isOpen: true });
-  if (badges) card.append(badges);
+  const closedWrap = item.closedPositions?.length
+    ? renderPositionBadges(item.closedPositions, { isOpen: false })
+    : null;
+  if (badges || closedWrap) {
+    const combined = badges ?? span("div", "deal-positions", "");
+    if (closedWrap) {
+      for (const el of closedWrap.querySelectorAll(".pos-badge")) {
+        el.classList.add("is-closed-leg");
+        const meta = el.querySelector(".pos-meta");
+        if (meta) meta.textContent += " · Closed";
+        else el.append(span("span", "pos-meta", "Closed"));
+        combined.append(el);
+      }
+    }
+    card.append(combined);
+  }
+  if (item.realizedPnl || item.unrealizedPnl != null) {
+    const pnlRow = span("div", "open-pnl-row", "");
+    if (item.unrealizedPnl != null) {
+      const chip = span(
+        "span",
+        "open-pnl-chip " + signClass(item.unrealizedPnl),
+        `${cash(item.unrealizedPnl)} open`,
+      );
+      pnlRow.append(chip);
+    }
+    if (item.realizedPnl) {
+      const chip = span(
+        "span",
+        "open-pnl-chip " + signClass(item.realizedPnl),
+        `${cash(item.realizedPnl)} realized`,
+      );
+      pnlRow.append(chip);
+    }
+    card.append(pnlRow);
+  }
   return card;
 }
 

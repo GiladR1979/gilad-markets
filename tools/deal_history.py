@@ -156,6 +156,19 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
     balances = dict.fromkeys(tokens, Decimal(0))
     purchased = balances.copy()
     averages = dict.fromkeys(tokens)
+    dust_limit = DUST
+    if (
+        settlement is None
+        and marked_at is None
+        and all(r.get("status") == "CLOSED" for r in legs)
+    ):
+        for r in legs:
+            if (
+                r.get("current_value") is not None
+                and Decimal(str(r["current_value"])) < DUST
+                and Decimal(str(r.get("current_size", 0))) >= DUST
+            ):
+                dust_limit = max(dust_limit, Decimal(str(r["current_size"])) + QUANTUM)
     intervals = []
     exit_at = None
     exit_reason = None
@@ -234,7 +247,7 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
         if min(balances.values()) < -QUANTUM:
             return
         largest = max(balances.values())
-        if largest >= DUST:
+        if largest >= dust_limit:
             # A material reopening starts a new holding interval in this market.
             exit_at = exit_reason = None
         elif exit_at is None or material_purchase:
@@ -323,7 +336,7 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
         if (
             not settlement
             and marked_at is None
-            and any(abs(size) >= DUST for size in balances.values())
+            and any(abs(size) >= dust_limit for size in balances.values())
         ):
             return
         intervals.append(Inventory(close, cash, tokens[0], Decimal(0), {}, {}, {}))

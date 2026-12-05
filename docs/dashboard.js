@@ -1357,8 +1357,20 @@ function renderOpenPositions() {
   panel.hidden = !items.length;
   rowsEl.replaceChildren();
   if (!items.length) return;
-  byId("openSubtitle").textContent =
-    `${scopeDisplayName(activeScope)} · Entry, live mark & active shares`;
+  let totalRealized = 0;
+  let totalUnrealized = 0;
+  let hasUnrealized = false;
+  for (const item of items) {
+    if (item.realizedPnl) totalRealized += item.realizedPnl;
+    if (item.unrealizedPnl != null) {
+      totalUnrealized += item.unrealizedPnl;
+      hasUnrealized = true;
+    }
+  }
+  const subParts = [scopeDisplayName(activeScope), "Entry, live mark & active shares"];
+  if (totalRealized) subParts.push(`${cash(totalRealized)} realized on open markets`);
+  if (hasUnrealized) subParts.push(`${cash(totalUnrealized)} open`);
+  byId("openSubtitle").textContent = subParts.join(" · ");
   byId("openMeta").textContent =
     `${items.length} open ${items.length === 1 ? "market" : "markets"}`;
   for (const item of items) rowsEl.append(renderOpenPositionCard(item));
