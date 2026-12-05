@@ -39,9 +39,81 @@ function apyDuration(days) {
   }).format(hours);
 }
 
+function formatCompactPercent(percent, { signed = false } = {}) {
+  if (percent == null || !Number.isFinite(percent)) return "—";
+  if (percent === 0) return "0%";
+  const sign = percent < 0 ? "\u2212" : signed ? "+" : "";
+  const abs = Math.abs(percent);
+  if (abs < 0.01) return `${sign}<0.01%`;
+  if (abs < 999.995) {
+    const num = Number(abs.toFixed(2));
+    return `${sign}${num.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
+  }
+  if (abs < 9999.5) {
+    return `${sign}${Math.round(abs).toLocaleString("en-US")}%`;
+  }
+  const units = [
+    [1e3, "K"],
+    [1e6, "M"],
+    [1e9, "B"],
+    [1e12, "T"],
+  ];
+  for (let i = 0; i < units.length; i += 1) {
+    const [div, suffix] = units[i];
+    const scaled = abs / div;
+    if (scaled < 999.5 || i === units.length - 1) {
+      if (scaled >= 999.5 && i === units.length - 1) {
+        return percent < 0 ? "<\u2212999T%" : signed ? "+>999T%" : ">999T%";
+      }
+      const rounded =
+        scaled >= 100
+          ? Math.round(scaled)
+          : scaled >= 10
+            ? Number(scaled.toFixed(1))
+            : Number(scaled.toFixed(2));
+      if (rounded >= 1000 && i < units.length - 1) continue;
+      return `${sign}${rounded}${suffix}%`;
+    }
+  }
+  return percent < 0 ? "<\u2212999T%" : signed ? "+>999T%" : ">999T%";
+}
+
+function formatApyDisplay(estimate) {
+  if (!estimate) return "—";
+  if (
+    estimate.lossExceedsCapital ||
+    estimate.percent == null ||
+    !Number.isFinite(estimate.percent)
+  ) {
+    return estimate.text ?? "—";
+  }
+  return formatCompactPercent(estimate.percent);
+}
+
+function formatPeriodDisplay(periodText) {
+  if (periodText == null || periodText === "") return "";
+  if (typeof periodText !== "string") return String(periodText);
+  const normalized = periodText.trim().replace(/\u2212/g, "-").replace(/%$/, "");
+  if (!/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(normalized)) {
+    return periodText;
+  }
+  const num = Number(normalized);
+  if (!Number.isFinite(num)) return periodText;
+  if (
+    !periodText.includes("e") &&
+    !periodText.includes("E") &&
+    Math.abs(num) >= 0.01 &&
+    Math.abs(num) < 1000
+  ) {
+    return periodText;
+  }
+  return formatCompactPercent(num, { signed: true });
+}
+
 function renderApyCard(estimate, openMarkets = 0) {
   const { text, tier, reason, count, days, missingCount, provisionalCount } =
     estimate;
+  const displayText = formatApyDisplay(estimate);
   const card = byId("apy"),
     image = byId("apy-image"),
     value = byId("apy-value");
@@ -56,11 +128,12 @@ function renderApyCard(estimate, openMarkets = 0) {
     image.dataset.tier = tier;
   }
   image.hidden = !tier;
-  value.textContent = text;
+  value.textContent = displayText;
+  value.title = displayText !== text ? text : "";
   if (tier) {
     value.style.setProperty(
       "--apy-value-size",
-      Math.min(18, 125 / text.length) + "cqi",
+      Math.min(18, 125 / displayText.length) + "cqi",
     );
   } else {
     value.style.removeProperty("--apy-value-size");
@@ -115,7 +188,7 @@ function renderApyCard(estimate, openMarkets = 0) {
   } else {
     sample.textContent =
       (funded ? "Money-weighted return " : "Period return ") +
-      estimate.periodText +
+      formatPeriodDisplay(estimate.periodText) +
       " over " +
       apyDuration(days) +
       " · " +
@@ -150,7 +223,9 @@ function renderApyCard(estimate, openMarkets = 0) {
       ? "Money-weighted return"
       : "Period return";
     byId("apy-period-return-row").hidden = estimate.periodText == null;
-    byId("apy-period-return").textContent = estimate.periodText ?? "";
+    byId("apy-period-return").textContent = formatPeriodDisplay(
+      estimate.periodText,
+    );
     byId("apy-period-label").textContent =
       estimate.equityAt == null ? "Deal dates" : "Observed period";
     byId("apy-period").textContent =

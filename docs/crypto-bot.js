@@ -14,14 +14,30 @@
       return "$" + price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
     if (price >= 0.01)
       return "$" + price.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-    return "$" + price.toPrecision(3);
+    const exp = Math.floor(Math.log10(price));
+    let zeroCount = Math.max(0, -exp - 1);
+    let sig = Math.round(price * Math.pow(10, zeroCount + 3));
+    if (sig >= 1000) {
+      sig = Math.round(sig / 10);
+      zeroCount = Math.max(0, zeroCount - 1);
+    }
+    if (zeroCount <= 4) {
+      return "$" + price.toFixed(zeroCount + 3).replace(/\.?0+$/, "");
+    }
+    const sub = String(zeroCount).replace(/\d/g, (d) =>
+      String.fromCharCode(0x2080 + Number(d)),
+    );
+    const sigStr = String(sig).replace(/0+$/, "") || "0";
+    return `$0.0${sub}${sigStr}`;
   }
 
   function fmtQty(qty) {
     if (qty == null || !Number.isFinite(qty)) return "—";
     const abs = Math.abs(qty);
-    if (abs >= 1e6) return (qty / 1e6).toFixed(2) + "M";
-    if (abs >= 1e3) return (qty / 1e3).toFixed(1) + "K";
+    if (abs >= 1e12) return Number((qty / 1e12).toFixed(2)) + "T";
+    if (abs >= 1e9) return Number((qty / 1e9).toFixed(2)) + "B";
+    if (abs >= 1e6) return Number((qty / 1e6).toFixed(2)) + "M";
+    if (abs >= 1e3) return Number((qty / 1e3).toFixed(1)) + "K";
     return qty.toLocaleString("en-US", { maximumFractionDigits: abs < 10 ? 2 : 0 });
   }
 
@@ -235,10 +251,19 @@
         image.alt = apyPortraits[tier] ?? "";
         image.dataset.tier = tier;
       }
+      const displayText =
+        typeof formatApyDisplay === "function"
+          ? formatApyDisplay(estimate)
+          : text;
+      const periodDisplay =
+        typeof formatPeriodDisplay === "function"
+          ? formatPeriodDisplay(estimate.periodText)
+          : (estimate.periodText ?? "");
       image.hidden = !tier;
-      value.textContent = text;
+      value.textContent = displayText;
+      value.title = displayText !== text ? text : "";
       if (tier) {
-        value.style.setProperty("--apy-value-size", Math.min(18, 125 / text.length) + "cqi");
+        value.style.setProperty("--apy-value-size", Math.min(18, 125 / displayText.length) + "cqi");
       } else {
         value.style.removeProperty("--apy-value-size");
       }
@@ -272,7 +297,7 @@
       } else {
         sample.textContent =
           (funded ? "Money-weighted return " : "Period return ") +
-          estimate.periodText +
+          periodDisplay +
           " over " +
           apyDuration(days) +
           " · " +
@@ -304,7 +329,7 @@
           ? "Money-weighted return"
           : "Period return";
         byId(`${p}-apy-period-return-row`).hidden = estimate.periodText == null;
-        byId(`${p}-apy-period-return`).textContent = estimate.periodText ?? "";
+        byId(`${p}-apy-period-return`).textContent = periodDisplay;
         byId(`${p}-apy-period-label`).textContent =
           estimate.equityAt == null ? "Deal dates" : "Observed period";
         byId(`${p}-apy-period`).textContent =
