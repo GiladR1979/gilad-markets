@@ -8,10 +8,12 @@ import sys
 from pathlib import Path
 
 if __package__:
+    from .bnb_snapshot import bnb_snapshot
     from .comments import approved_comments
     from .snapshot import snapshot
     from .solana_snapshot import solana_snapshot
 else:
+    from bnb_snapshot import bnb_snapshot
     from comments import approved_comments
     from snapshot import snapshot
     from solana_snapshot import solana_snapshot
@@ -91,11 +93,11 @@ def publish_json(gh, endpoint, previous, data, message):
     print("Verified published snapshot " + result["commit"]["sha"][:12])
 
 
-def _comparable_solana(doc):
+def _comparable_chain(doc):
     wallet = doc.get("wallet") or {}
     return {
-        "solBalance": wallet.get("solBalance"),
-        "fundedSol": wallet.get("fundedSol"),
+        "balance": wallet.get("nativeBalance", wallet.get("solBalance")),
+        "funded": wallet.get("fundedNative", wallet.get("fundedSol")),
         "externalFlows": doc.get("externalFlows"),
         "openPositions": [
             {k: v for k, v in row.items() if k not in {"markPrice", "markValueUsd", "unrealizedPnl", "returnPct"}}
@@ -105,14 +107,21 @@ def _comparable_solana(doc):
     }
 
 
-def refresh_solana(gh):
-    wallet_file = Path(__file__).resolve().parents[1] / ".local" / "solana-wallet.txt"
+def _spot_price(doc):
+    wallet = doc.get("wallet") or {}
+    return float(wallet.get("nativePriceUsd", wallet.get("solPriceUsd", 0)) or 0)
+
+
+def _refresh_chain_snapshot(
+    gh, *, label, wallet_filename, docs_filename, builder, message, spot_threshold
+):
+    wallet_file = Path(__file__).resolve().parents[1] / ".local" / wallet_filename
     if not wallet_file.is_file():
         return
     wallet = wallet_file.read_text(encoding="utf-8").strip()
     if not wallet:
         return
-    endpoint = PUBLIC_REPO + "/contents/docs/solana.json"
+    endpoint = PUBLIC_REPO + "/contents/docs/" + docs_filename
     previous = None
     old = None
     try:
@@ -121,19 +130,40 @@ def refresh_solana(gh):
     except RuntimeError:
         previous = None
         old = None
-    new = solana_snapshot(wallet)
+    new = builder(wallet)
     if old is not None:
         if new["checked"] < old["checked"]:
-            raise ValueError("Publisher clock predates the published Solana snapshot")
-        core_changed = _comparable_solana(new) != _comparable_solana(old)
-        spot_moved = abs(
-            (new.get("wallet") or {}).get("solPriceUsd", 0)
-            - (old.get("wallet") or {}).get("solPriceUsd", 0)
-        ) >= 0.5
+            raise ValueError(f"Publisher clock predates the published {label} snapshot")
+        core_changed = _comparable_chain(new) != _comparable_chain(old)
+        spot_moved = abs(_spot_price(new) - _spot_price(old)) >= spot_threshold
         if not core_changed and not spot_moved and new["checked"] - old["checked"] < 3600:
-            print("Checked. Published Solana data is current.")
+            print(f"Checked. Published {label} data is current.")
             return
-    publish_json(gh, endpoint, previous, new, "Refresh Solana bot performance")
+    publish_json(gh, endpoint, previous, new, message)
+
+
+def refresh_solana(gh):
+    _refresh_chain_snapshot(
+        gh,
+        label="Solana",
+        wallet_filename="solana-wallet.txt",
+        docs_filename="solana.json",
+        builder=solana_snapshot,
+        message="Refresh Solana bot performance",
+        spot_threshold=0.5,
+    )
+
+
+def refresh_bnb(gh):
+    _refresh_chain_snapshot(
+        gh,
+        label="BNB",
+        wallet_filename="bnb-wallet.txt",
+        docs_filename="bnb.json",
+        builder=bnb_snapshot,
+        message="Refresh BNB bot performance",
+        spot_threshold=2.0,
+    )
 
 
 def refresh_comments(gh):
@@ -176,9 +206,10 @@ if __name__ == "__main__":
         # HTTP exceptions may contain the request URL and account identifier.
         print("Snapshot refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
         failed = True
-    try:
-        refresh_solana(args.gh)
-    except Exception as exc:
-        print("Solana refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
-        failed = True
+    for name, fn in [("Solana", refresh_solana), ("BNB", refresh_bnb)]:
+        try:
+            fn(args.gh)
+        except Exception as exc:
+            print(f"{name} refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
+            failed = True
     sys.exit(int(failed))

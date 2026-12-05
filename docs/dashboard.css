@@ -669,7 +669,8 @@ footer {
   letter-spacing: 0.015em;
 }
 #apy-value,
-#sol-apy-value {
+#sol-apy-value,
+#bnb-apy-value {
   display: block;
   margin-top: 0.08em;
   font-size: clamp(1.15rem, var(--apy-value-size, 16cqi), 4.8rem);
@@ -684,7 +685,8 @@ footer {
   background: radial-gradient(ellipse 90% 140% at 0% 110%, #244c37, #142f2b 75%);
 }
 .apy-card[data-tier="unavailable"] #apy-value,
-.apy-card[data-tier="unavailable"] #sol-apy-value {
+.apy-card[data-tier="unavailable"] #sol-apy-value,
+.apy-card[data-tier="unavailable"] #bnb-apy-value {
   font-size: 2rem;
   color: #c7d9d1;
 }
@@ -692,40 +694,47 @@ footer {
   padding: 15px clamp(15px, 1.4vw, 22px);
 }
 #apy-sample,
-#sol-apy-sample {
+#sol-apy-sample,
+#bnb-apy-sample {
   font-size: 0.92rem;
   font-weight: 650;
 }
 #apy-details,
-#sol-apy-details {
+#sol-apy-details,
+#bnb-apy-details {
   margin-top: 4px;
   font-size: 0.84rem;
   color: var(--muted);
 }
 #apy-details summary,
-#sol-apy-details summary {
+#sol-apy-details summary,
+#bnb-apy-details summary {
   width: fit-content;
   cursor: pointer;
   padding-block: 3px;
   font-weight: 550;
 }
 #apy-details summary:focus-visible,
-#sol-apy-details summary:focus-visible {
+#sol-apy-details summary:focus-visible,
+#bnb-apy-details summary:focus-visible {
   outline: 3px solid #887426;
   outline-offset: 3px;
 }
 #apy-details p,
-#sol-apy-details p {
+#sol-apy-details p,
+#bnb-apy-details p {
   margin-top: 9px;
 }
 #apy-inputs,
-#sol-apy-inputs {
+#sol-apy-inputs,
+#bnb-apy-inputs {
   border-block: 1px solid var(--rule);
   margin-top: 8px;
   padding: 7px 0;
 }
 #apy-inputs > div,
-#sol-apy-inputs > div {
+#sol-apy-inputs > div,
+#bnb-apy-inputs > div {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -734,11 +743,13 @@ footer {
   padding-block: 3px;
 }
 #apy-inputs dt,
-#sol-apy-inputs dt {
+#sol-apy-inputs dt,
+#bnb-apy-inputs dt {
   flex-shrink: 0;
 }
 #apy-inputs dd,
-#sol-apy-inputs dd {
+#sol-apy-inputs dd,
+#bnb-apy-inputs dd {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   text-align: end;
@@ -746,7 +757,8 @@ footer {
   white-space: nowrap;
 }
 #apy-inputs #apy-period,
-#sol-apy-inputs #sol-apy-period {
+#sol-apy-inputs #sol-apy-period,
+#bnb-apy-inputs #bnb-apy-period {
   white-space: normal;
   text-wrap: balance;
 }
@@ -823,7 +835,8 @@ select,
   margin: 14px 0 4px;
 }
 #plot,
-#solPlot {
+#solPlot,
+#bnbPlot {
   width: 100%;
   height: 100%;
   display: block;
@@ -838,14 +851,16 @@ select,
   user-select: none;
 }
 #plot text,
-#solPlot text {
+#solPlot text,
+#bnbPlot text {
   font:
     12px "DM Sans",
     sans-serif;
   fill: #5d6c62;
 }
 #plot .empty-chart,
-#solPlot .empty-chart {
+#solPlot .empty-chart,
+#bnbPlot .empty-chart {
   font-size: 14px;
 }
 .era-pill {
@@ -1080,7 +1095,8 @@ select,
   place-items: center;
 }
 #ringSvg,
-#solRingSvg {
+#solRingSvg,
+#bnbRingSvg {
   width: 100%;
   height: 100%;
   display: block;
@@ -2275,13 +2291,35 @@ dialog > p:last-child {
   font-size: 0.84rem;
   color: var(--muted);
 }
-.sol-badge-dot {
+.sol-badge-dot,
+.bnb-badge-dot {
   display: inline-block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: #6c52e0;
   flex: none;
+}
+.bnb-badge-dot {
+  background: #d9980b;
+}
+.bnb-section .sol-kicker {
+  color: #9e6a02;
+}
+.bnb-section .sol-glyph {
+  background: #fdf6e3;
+  border-color: #f0dfad;
+  color: #a46f04;
+}
+.bnb-section .sol-open-panel {
+  border-color: #e6dbb8;
+  background: linear-gradient(180deg, #fefcf5 0%, var(--card) 100%);
+}
+.bnb-section .sol-open-panel .open-head {
+  border-bottom-color: #efe7cf;
+}
+.bnb-section .sol-standby {
+  background: #fbf8ee;
 }
 .sol-card-title-row {
   display: flex;
