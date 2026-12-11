@@ -91,10 +91,18 @@ def token_prices(token, start, end, directory, *, cache_result=True):
     clock = start - GAP
     while clock < end:
         stop = min(clock + 86400, end)
-        result = get_json(
-            "https://clob.polymarket.com/prices-history",
-            {"market": token, "startTs": clock, "endTs": stop, "fidelity": 1},
-        )
+        try:
+            result = get_json(
+                "https://clob.polymarket.com/prices-history",
+                {"market": token, "startTs": clock, "endTs": stop, "fidelity": 1},
+            )
+        except HTTPError as exc:
+            if exc.code != 410:
+                raise
+            # Polymarket can retire a token's history endpoint. Missing tape is
+            # valid evidence for a close-only or partial chart, and must not
+            # prevent the rest of the dashboard snapshot from publishing.
+            break
         for p in result["history"]:
             stamp, value = p["t"], float(p["p"])
             if not 0 <= value <= 1 or type(stamp) is not int:

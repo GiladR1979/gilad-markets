@@ -72,3 +72,19 @@ def test_corrupt_price_cache_refetches_cleanly(tmp_path, monkeypatch):
         lambda *a, **kw: {"history": [{"t": 150, "p": "0.5"}]},
     )
     assert deal_history.token_prices("tok", 100, 200, tmp_path) == [(150, 0.5)]
+
+
+def test_retired_price_history_returns_partial_tape(tmp_path, monkeypatch):
+    from urllib.error import HTTPError
+
+    calls = []
+
+    def read(endpoint, params, **_):
+        calls.append(params["startTs"])
+        if len(calls) == 1:
+            return {"history": [{"t": 150, "p": "0.5"}]}
+        raise HTTPError(endpoint, 410, "Gone", {}, None)
+
+    monkeypatch.setattr(deal_history, "get_json", read)
+    assert deal_history.token_prices("retired", 100, 200000, tmp_path) == [(150, 0.5)]
+    assert len(calls) == 2
