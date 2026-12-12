@@ -65,10 +65,11 @@ def _verify_wallet(directory, wallet):
         raise ValueError("OddsBot wallet differs from dashboard wallet")
 
 
-def _git_head(directory):
+def source_commit(directory):
+    """Use the worker's own last source change in the shared checkout."""
     try:
         proc = subprocess.run(
-            ["git", "-C", str(directory), "rev-parse", "HEAD"],
+            ["git", "-C", str(directory), "log", "-1", "--format=%H", "--", "."],
             check=False,
             capture_output=True,
             timeout=5,
@@ -182,7 +183,7 @@ def oddsbot_entries(directory, wallet, rows, *, now=None):
         family=family,
         since=since,
         live=live,
-        commit=_git_head(directory),
+        commit=source_commit(directory),
         sizes=sizes,
         purchases=purchases,
         equity_points=equity_points,

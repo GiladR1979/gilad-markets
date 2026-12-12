@@ -601,12 +601,15 @@ footer {
   background: #ffffff2e;
   color: #fff;
 }
-.scope-sep {
-  width: 1px;
-  height: 18px;
-  background: var(--rule);
-  flex: none;
-  margin-inline: 2px;
+.scope-workers {
+  display: flex;
+  position: relative;
+  gap: 5px;
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px 0;
 }
 .charts {
   display: grid;
@@ -2054,15 +2057,10 @@ dialog > p:last-child {
     font-size: 1.4rem;
   }
   .scope-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
     margin-bottom: 10px;
-    padding-bottom: 2px;
   }
-  .scope-bar::-webkit-scrollbar {
-    display: none;
+  .scope-workers {
+    scrollbar-width: none;
   }
   .charts {
     grid-template-columns: 1fr;

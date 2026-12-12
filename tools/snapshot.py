@@ -13,13 +13,15 @@ from decimal import Decimal
 from pathlib import Path
 
 if __package__:
+    from .at120_entries import BTC_TAG, at120_entries, release_name
     from .deal_history import get_json
-    from .oddsbot_entries import ODDSBOT_TAG, oddsbot_entries
+    from .oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from .settlement import lookup
     from .tennis_entries import tennis_entries
 else:
+    from at120_entries import BTC_TAG, at120_entries, release_name
     from deal_history import get_json
-    from oddsbot_entries import ODDSBOT_TAG, oddsbot_entries
+    from oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from settlement import lookup
     from tennis_entries import tennis_entries
 
@@ -667,6 +669,17 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             oddsbot.purchases[ODDSBOT_TAG]
         )
 
+    btc = None
+    btc_source = source_path.with_name("at120-source.txt")
+    if btc_source.is_file():
+        btc_dir = Path(btc_source.read_text(encoding="utf-8").strip())
+        btc = at120_entries(btc_dir, wallet, reconcile_positions(rows), now=now)
+        if sizes.keys() & btc.sizes.keys():
+            raise ValueError("BTC fill claimed by another worker")
+        sizes.update(btc.sizes)
+        periods[BTC_TAG] = (btc.since, "5-minute markets")
+        purchases[BTC_TAG] = btc.sizes
+
     version_meta = {}
     for order, (name, sha) in enumerate(rolling):
         since = int(periods[name][0]) if name in periods else None
@@ -692,6 +705,16 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             "commit": oddsbot.commit,
             "order": len(rolling),
         }
+    if btc is not None:
+        version_meta[BTC_TAG] = {
+            "label": "BTC 90¢",
+            "release": release_name(btc_dir),
+            "since": btc.since,
+            "family": periods[BTC_TAG][1],
+            "live": btc.live,
+            "commit": source_commit(btc_dir),
+            "order": len(rolling) + 1,
+        }
 
     latest_deployed_start = max(
         (periods[name][0] for name, _ in rolling if name in periods), default=-1
@@ -705,6 +728,10 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         tag, commit = tags[-1]
         start, artifact = periods.get(tag, (None, ""))
         method = "Challenger tennis" if tag == TENNIS_TAG else method_label(artifact)
+    # Prefer a live worker, breaking ties by the most recent start.
+    if btc is not None and (btc.live, btc.since) > (version_meta[tag]["live"], start or 0):
+        tag, commit = BTC_TAG, version_meta[BTC_TAG]["commit"]
+        start, method = periods[BTC_TAG]
 
     cache = (
         price_cache or Path(__file__).resolve().parents[1] / ".local" / "price-cache-v1"
@@ -796,7 +823,8 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         "releaseScopes": [
             {
                 "tag": name,
-                "label": name,
+                "label": meta.get("label", name),
+                **({"release": meta["release"]} if meta.get("release") else {}),
                 "family": meta["family"],
                 "since": meta["since"],
                 "live": bool(meta["live"]),

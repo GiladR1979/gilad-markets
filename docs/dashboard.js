@@ -45,6 +45,7 @@ let inspection = null,
   wheelApyTimer = null;
 
 const fixedEraColors = {
+  BTC90: "#b34012",
   OddsBot: "#0f766e",
   ShimonTennis: "#4f46e5",
   Successful8: "#2563eb",
@@ -125,6 +126,7 @@ function eraColor(tag, index = 0) {
 }
 
 function compactTagName(tag) {
+  if (tag === "BTC 90¢") return "BTC";
   const m = /^Successful(\d+)$/.exec(tag);
   if (m) return "S" + m[1];
   if (tag === "ShimonTennis") return "Tennis";
@@ -164,6 +166,7 @@ function normalizedEras() {
       until: null,
       live: Boolean(entry.live),
       commit: entry.commit ?? "",
+      release: entry.release ?? "",
       openMarkets: entry.openMarkets ?? 0,
       color: eraColor(entry.tag, idx),
       deals,
@@ -173,7 +176,7 @@ function normalizedEras() {
   items.sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
   for (let i = 0; i < items.length; i++) {
     const current = items[i];
-    if (current.since == null) continue;
+    if (current.since == null || current.live) continue;
     for (let j = i + 1; j < items.length; j++) {
       if (items[j].since != null && items[j].since > current.since) {
         current.until = items[j].since;
@@ -213,8 +216,10 @@ function scopeDisplayName(scopeValue = activeScope) {
 }
 
 function featuredEra() {
+  const selected = eraByTag(activeScope);
+  if (selected) return selected;
   return (
-    eras.find((e) => e.live) ??
+    [...eras].reverse().find((e) => e.live) ??
     eraByTag(data.tag) ??
     eras[eras.length - 1] ??
     null
@@ -241,7 +246,9 @@ function updateSummary() {
   const heading = byId("latestHeading");
   const badge = byId("liveBadge");
   const latestCard = byId("latestCard");
-  heading.textContent = featured?.live ? "Live bot P&L" : "Latest bot P&L";
+  heading.textContent = featured?.live
+    ? "Live bot P&L"
+    : eraByTag(activeScope) ? "Selected bot P&L" : "Latest bot P&L";
   badge.hidden = !featured?.live;
   latestCard.classList.toggle("interactive", Boolean(featured));
   if (featured) {
@@ -311,6 +318,13 @@ function updateSummary() {
     dateAt(data.checked, { dateStyle: "medium", timeStyle: "short" }) +
     " UTC";
   const commitTag = data.commit ? ` (${data.commit.slice(0, 7)})` : "";
+  const live = eras.filter((era) => era.live);
+  if (live.length > 1) {
+    byId("methodNotes").textContent = live.map((era) =>
+      `${era.label}${era.commit ? " (" + era.commit.slice(0, 7) + ")" : ""} is live.`
+    ).join(" ");
+    return;
+  }
   byId("methodNotes").textContent =
     data.methodSince === null
       ? data.tag +
@@ -364,14 +378,14 @@ function renderScopeBar() {
     ),
   );
   if (eras.length) {
-    const sep = span("span", "scope-sep", "");
-    sep.setAttribute("aria-hidden", "true");
-    bar.append(sep);
+    const workers = document.createElement("div");
+    workers.className = "scope-workers";
+    bar.append(workers);
     for (const era of [...eras].reverse()) {
       const countParts = [];
       if (era.deals.length || !era.openMarkets) countParts.push(String(era.deals.length));
       if (era.openMarkets) countParts.push(`${era.openMarkets} open`);
-      bar.append(
+      workers.append(
         makeChip(era.tag, era.label, countParts.join(" · "), {
           color: era.color,
           live: era.live,
@@ -405,6 +419,7 @@ function updateVersionMeta() {
   }
   const parts = [];
   if (era.family) parts.push(era.family);
+  if (era.release) parts.push(era.release);
   if (era.since != null)
     parts.push("Since " + shortDayFormat.format(era.since * 1000));
   if (era.commit) parts.push(era.commit.slice(0, 7));
@@ -1442,6 +1457,7 @@ function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
   )
     nextScope = "all";
   activeScope = nextScope;
+  updateSummary();
   if (activeScope === "all") scoped = results;
   else if (activeScope === "verified")
     scoped = results.filter((r) => r.verified);
@@ -1466,8 +1482,17 @@ function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
     }
   }
 
-  for (const chip of byId("scopeBar").querySelectorAll(".scope-chip"))
-    chip.setAttribute("aria-pressed", String(chip.dataset.scope === activeScope));
+  for (const chip of byId("scopeBar").querySelectorAll(".scope-chip")) {
+    const selected = chip.dataset.scope === activeScope;
+    chip.setAttribute("aria-pressed", String(selected));
+    const strip = chip.parentElement;
+    if (selected && strip.classList.contains("scope-workers")) {
+      const left = chip.offsetLeft - strip.scrollLeft;
+      if (left < 0 || left + chip.offsetWidth > strip.clientWidth) {
+        strip.scrollLeft = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
+      }
+    }
+  }
   updateVersionMeta();
   byId("ledgerDesc").textContent =
     `${scopeDisplayName(activeScope)} · ${scoped.length} counted${openMarketLabel(activeScope)} · Newest first · Your local time`;
@@ -1573,7 +1598,6 @@ async function loadSnapshot() {
       );
       eras = normalizedEras();
       if (wasLatest) windowEnd = null;
-      updateSummary();
       renderScopeBar();
       let initialScope = activeScope;
       if (firstLoad) {

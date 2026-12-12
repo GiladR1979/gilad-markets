@@ -24,6 +24,23 @@ The browser receives market names, localizable timestamps, results and derived c
 
 The ledger orders negative results by the earliest verified 99% price-loss observation. Historical replay uses the average entry, filled hedge and net market value at the time of each observation. The publisher also saves live observations in its local SQLite file so refreshes and redemption retain the first timestamp. The public `crashAt` field records this time separately from `closed` and `markedAt`. The cumulative chart books the measured crash P&L at that observation, then any difference at the economic close or latest mark. When only the crash time is known, the chart books the amount at its verified endpoint.
 
+### Five-minute BTC trades
+
+The host-local `.local/at120-source.txt` points to the BTC worker directory.
+The publisher opens its SQLite ledger read-only, verifies the dashboard wallet
+binding and journal, and matches confirmed purchases by market, outcome token,
+entry time and lifetime shares. The provider may truncate position summaries to
+four decimal places. The exact fill stays in the private ledger. The public
+account P&L remains the source for each result. Reclassifying a trade never
+adds a second result.
+
+Use `?tag=BTC90#performance` for the BTC 90¢ view or
+`?tag=OddsBot#performance` for Crypto odds. Both may be live at once. The
+summary follows the selected bot. Each commit reference identifies the last
+change within that worker's directory in the publisher's checkout. The BTC
+filter also shows the most recent reachable `BTC90-vX.Y.Z` release. The BTC
+live badge requires a recent active heartbeat without a halt or entry block.
+
 ### Moderating comments
 
 Visitors post in the [public comment thread](https://github.com/GiladR1979/gilad-markets/issues/1). To approve a reply for the dashboard, react to that reply with 👍 from the repository owner's account. Remove your reaction, hide the reply, or delete it to take it off the dashboard. If someone edits an approved comment, remove and reapply your 👍 after reviewing the new text. The same 15-minute publisher checks comment approvals independently of the trading snapshot. It writes the approved comment text, GitHub username and posting time to the public feed.
