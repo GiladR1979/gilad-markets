@@ -1556,40 +1556,9 @@ function notice(text) {
 }
 async function loadSnapshot() {
   try {
-    const response = await fetch("deals.json", { cache: "no-cache" });
-    if (!response.ok) throw Error("Snapshot unavailable");
-    const next = await response.json();
-    const marked = next.provisional ?? [];
-    if (
-      next.version !== 1 ||
-      next.unit !== 10000 ||
-      typeof next.tag !== "string" ||
-      typeof next.commit !== "string" ||
-      !Array.isArray(next.deals) ||
-      !Number.isSafeInteger(next.checked) ||
-      !Array.isArray(marked) ||
-      !marked.every(
-        (r) =>
-          Number.isSafeInteger(r.markedAt) &&
-          r.markedAt === next.checked &&
-          Number.isSafeInteger(r.pnl) &&
-          r.pnl < 0 &&
-          typeof r.market === "string" &&
-          r.priceRule &&
-          typeof r.priceRule.outcome === "string" &&
-          Number.isFinite(r.priceRule.entry) &&
-          r.priceRule.entry > 0 &&
-          Number.isFinite(r.priceRule.mark),
-      ) ||
-      !next.deals.every(
-        (r) =>
-          Number.isSafeInteger(r.pnl) &&
-          Number.isSafeInteger(r.closed) &&
-          typeof r.market === "string",
-      )
-    )
-      throw Error("Invalid snapshot");
-    if (!data || data.checked !== next.checked) {
+    const next = await latestDealSnapshot(location.hostname);
+    if (!data || next.checked > data.checked) {
+      const marked = next.provisional ?? [];
       const firstLoad = !data;
       const wasLatest = firstLoad || !days || getWindow().isLatest;
       data = next;
@@ -1626,6 +1595,9 @@ async function loadSnapshot() {
   }
 }
 loadSnapshot();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) loadSnapshot();
+});
 setInterval(
   () => {
     if (!document.hidden) loadSnapshot();

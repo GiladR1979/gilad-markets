@@ -24,6 +24,13 @@ The browser receives market names, localizable timestamps, results and derived c
 
 The ledger orders negative results by the earliest verified 99% price-loss observation. Historical replay uses the average entry, filled hedge and net market value at the time of each observation. The publisher also saves live observations in its local SQLite file so refreshes and redemption retain the first timestamp. The public `crashAt` field records this time separately from `closed` and `markedAt`. The cumulative chart books the measured crash P&L at that observation, then any difference at the economic close or latest mark. When only the crash time is known, the chart books the amount at its verified endpoint.
 
+The public dashboard checks both the deployed Pages file and the public
+`main` branch for `docs/deals.json`. It uses the newest valid snapshot by
+`checked` time, so a queued or failed Pages deployment cannot hide a
+successfully published update when GitHub's raw file service is available.
+It checks again every five minutes while visible and when the tab returns
+to the foreground. Local previews use their own data only.
+
 ### Five-minute BTC trades
 
 The host-local `.local/at120-source.txt` points to the BTC worker directory.
