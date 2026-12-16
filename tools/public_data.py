@@ -6,9 +6,12 @@ from fractions import Fraction
 
 UNIT = 1000  # integer ticks per percentage point, rounded before publication
 METRIC = "percentOfStartingEquity"
+_NUMBER = r"(?:\d+(?:[.,]\d+)*|[.,]\d+)(?:[kmbt]\b)?"
+_CURRENCY = r"(?:(?:US\s*)?\$|\bUSD[CT]?|¢)"
 MONEY = re.compile(
-    r"(?:US\s*)?\$\s*[\d,.]+(?:[kmbt]\b)?|\bUSD[CT]?\s*[\d,.]+|"
-    r"[\d,.]+\s*(?:USD[CT]?\b|dollars?\b|cents?\b|¢)", re.IGNORECASE
+    rf"{_CURRENCY}\s*[+−-]?\s*{_NUMBER}|"
+    rf"(?<![\d.,]){_NUMBER}\s*(?:{_CURRENCY}|USD[CT]?\b|dollars?\b|cents?\b)",
+    re.IGNORECASE,
 )
 
 

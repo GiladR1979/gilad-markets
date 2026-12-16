@@ -8,6 +8,18 @@ import pytest
 from tools import publish
 
 
+@pytest.mark.parametrize("pattern", [
+    "{symbol}-{amount}", "{amount}{symbol}", "USD +{amount}",
+    "{amount}k USDC", "{amount} cents", "US{symbol} {amount}",
+])
+def test_monetary_text_in_market_titles_and_comments(pattern):
+    from tools.public_data import public_text
+
+    text = pattern.format(symbol=chr(36), amount="12,345.67")
+    assert public_text(f"Result {text}.") == "Result [target]."
+    assert public_text("BTC90 +25%") == "BTC90 +25%"
+
+
 def example(factor=1):
     return {
         "version": 1, "checked": 1200, "unit": 10000, "currency": "USD",
