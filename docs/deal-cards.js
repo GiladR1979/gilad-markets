@@ -58,25 +58,6 @@ function directionIcon(glyph) {
   return el;
 }
 
-function fmtCents(price) {
-  if (price == null) return null;
-  const cents = price * 100;
-  return (
-    new Intl.NumberFormat(undefined, {
-      maximumFractionDigits: cents > 0 && cents < 1 ? 3 : 1,
-    }).format(cents) + "¢"
-  );
-}
-
-function fmtShares(shares) {
-  if (shares == null || shares <= 0) return null;
-  return (
-    new Intl.NumberFormat(undefined, {
-      maximumFractionDigits: shares < 10 ? 2 : 1,
-    }).format(shares) + " sh"
-  );
-}
-
 function renderPositionBadges(positions, { isOpen = false } = {}) {
   if (!positions?.length) return null;
   const wrap = span("div", "deal-positions", "");
@@ -93,21 +74,8 @@ function renderPositionBadges(positions, { isOpen = false } = {}) {
       "",
     );
     badge.append(directionIcon(glyph), span("strong", "pos-side", pos.outcome));
-    const meta = [];
-    const entryText = fmtCents(pos.entry);
-    const markText = fmtCents(pos.mark);
-    if (entryText && markText) meta.push(`${entryText} → ${markText}`);
-    else if (entryText) meta.push(`@ ${entryText}`);
-    const sharesText = fmtShares(pos.shares);
-    if (sharesText) meta.push(sharesText);
-    if (!isOpen) {
-      if (pos.payout != null && (pos.payout >= 0.999 || pos.payout <= 0.001)) {
-        meta.push(pos.payout >= 0.999 ? "Won ($1)" : "Settled $0");
-      } else if (positions.length > 1 && pos.pnl != null) {
-        meta.push(cash(pos.pnl));
-      }
-    }
-    if (meta.length) badge.append(span("span", "pos-meta", meta.join(" · ")));
+    if (!isOpen && typeof pos.won === "boolean")
+      badge.append(span("span", "pos-meta", pos.won ? "Won" : "Lost"));
     wrap.append(badge);
   }
   return wrap;
@@ -161,7 +129,7 @@ function renderOpenPositionCard(item) {
       const chip = span(
         "span",
         "open-pnl-chip " + signClass(item.unrealizedPnl),
-        `${cash(item.unrealizedPnl)} open`,
+        `${contribution(item.unrealizedPnl)} open`,
       );
       pnlRow.append(chip);
     }
@@ -169,7 +137,7 @@ function renderOpenPositionCard(item) {
       const chip = span(
         "span",
         "open-pnl-chip " + signClass(item.realizedPnl),
-        `${cash(item.realizedPnl)} realized`,
+        `${contribution(item.realizedPnl)} realized`,
       );
       pnlRow.append(chip);
     }
@@ -178,15 +146,8 @@ function renderOpenPositionCard(item) {
   return card;
 }
 
-function axisMoney(units) {
-  const dollars = Math.abs(units) / data.unit;
-  return (
-    (units < 0 ? "−" : "") +
-    "$" +
-    Number(dollars.toFixed(4)).toLocaleString(undefined, {
-      maximumFractionDigits: 4,
-    })
-  );
+function axisPercent(units) {
+  return contribution(units, false);
 }
 
 function dealTime(seconds) {
@@ -250,7 +211,7 @@ function dealPlot(deal, history) {
   const { low, high, ticks } = plotScale(samples.filter(([, v]) => v != null));
   const endLabel = crashed ? "At crash" : deal.priceRule ? "Marked" : "Closed";
   const endText =
-    endLabel + " · " + (endValue == null ? "P&L unavailable" : cash(endValue));
+    endLabel + " · " + (endValue == null ? "P&L unavailable" : contribution(endValue));
   const width = 400,
     height = 100,
     inset = 7;
@@ -261,7 +222,7 @@ function dealPlot(deal, history) {
   const scale = span("div", "deal-axis", "");
   scale.setAttribute("aria-hidden", "true");
   scale.dataset.width = ticks
-    .map(axisMoney)
+    .map(axisPercent)
     .sort((a, b) => b.length - a.length)[0];
   const field = span("div", "deal-field", "");
   frame.append(scale, field);
@@ -284,7 +245,7 @@ function dealPlot(deal, history) {
     field,
   );
   for (const v of ticks) {
-    const label = span("span", "", axisMoney(v));
+    const label = span("span", "", axisPercent(v));
     label.style.top = y(v) + "%";
     scale.append(label);
     svg(
@@ -432,7 +393,7 @@ function dealPlot(deal, history) {
     const atEnd = active === samples.length - 1;
     const formatter = crashed && atEnd ? preciseCloseTime : localCloseTime;
     readout.textContent =
-      (atEnd ? endText : "Estimate " + cash(value)) +
+      (atEnd ? endText : "Estimate " + contribution(value)) +
       " · " +
       formatter.format((start + t) * 1000);
     readout.classList.toggle("align-left", px > width / 2);
@@ -515,7 +476,7 @@ function renderDealCard(deal) {
   if (posStrip) heading.append(posStrip);
   const result = span("div", "deal-result", "");
   result.append(
-    span("strong", "pnl " + signClass(deal.pnl), cash(deal.pnl)),
+    span("strong", "pnl " + signClass(deal.pnl), contribution(deal.pnl)),
     span(
       "span",
       "result-label",
@@ -530,26 +491,8 @@ function renderDealCard(deal) {
   );
   heading.append(result);
   if (deal.priceRule) {
-    const { outcome, entry, mark } = deal.priceRule;
-    const cents = new Intl.NumberFormat(undefined, {
-      maximumFractionDigits: 5,
-    });
-    heading.append(
-      span(
-        "p",
-        "deal-mark",
-        outcome +
-          " · " +
-          cents.format(entry * 100) +
-          "¢ entry → " +
-          cents.format(mark * 100) +
-          "¢ now · " +
-          ((1 - mark / entry) * 100).toLocaleString(undefined, {
-            maximumFractionDigits: 2,
-          }) +
-          "% drop",
-      ),
-    );
+    const { outcome, dropPct } = deal.priceRule;
+    heading.append(span("p", "deal-mark", outcome + " · " + dropPct + "% drop"));
   }
   const face = span("div", "deal-face", "");
   const photo = document.createElement("img");
@@ -587,7 +530,7 @@ function renderDealCard(deal) {
   const detail = span("span", "plot-detail", coverage);
   detail.title =
     h.coverage === "full"
-      ? "Largest drop from a previous high as a share of total dollars invested"
+      ? "Largest drop from a previous high as a share of total invested"
       : h.coverage === "partial"
         ? "Some open-position prices are missing or too sparse to rate the ride."
         : "Open-position prices are unavailable.";

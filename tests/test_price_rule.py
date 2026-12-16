@@ -59,7 +59,7 @@ def test_profitable_filled_hedge_exempt_even_with_inconsistent_marks():
     crash = leg("yes", "10", ".6", ".001", "6")
     hedge = leg("no", "10", ".3", ".12", "3")
     assert snapshot(crash, hedge)["provisional"] == []
-    # Balanced sets worth $10 can still lock in a loss after costs.
+    # Balanced sets can still lock in a loss after costs.
     expensive = {**hedge, "total_cost_usdc": Decimal("4.25")}
     assert snapshot(crash, expensive)["provisional"][0]["pnl"] == -2500
 

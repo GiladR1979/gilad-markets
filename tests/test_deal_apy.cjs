@@ -219,7 +219,7 @@ test("requires complete funding evidence and reports the selected window only", 
 });
 
 test("deposits earn the rate only after they arrive", () => {
-  // After year one $100 has grown to $110. Add $50, then grow to $176.
+  // Apply the same growth rate before and after the deposit.
   const rows = [deal(10000, 2600, start, start + 2 * year)];
   const value = withFunding(rows, [{ at: start + year, amount: 5000 }]);
   assert.ok(Math.abs(value.percent - 10) < 1e-10);

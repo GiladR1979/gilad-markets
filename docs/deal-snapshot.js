@@ -11,8 +11,9 @@ async function readDealSnapshot(url) {
   const next = await response.json();
   const marked = next.provisional ?? [];
   if (
-    next.version !== 1 ||
-    next.unit !== 10000 ||
+    next.version !== 2 ||
+    next.metric !== "percentOfStartingEquity" ||
+    next.unit !== 1000 ||
     typeof next.tag !== "string" ||
     typeof next.commit !== "string" ||
     !Array.isArray(next.deals) ||
@@ -28,9 +29,7 @@ async function readDealSnapshot(url) {
         typeof r.market === "string" &&
         r.priceRule &&
         typeof r.priceRule.outcome === "string" &&
-        Number.isFinite(r.priceRule.entry) &&
-        r.priceRule.entry > 0 &&
-        Number.isFinite(r.priceRule.mark),
+        Number.isFinite(r.priceRule.dropPct),
     ) ||
     !next.deals.every(
       (r) =>

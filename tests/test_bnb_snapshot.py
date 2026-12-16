@@ -68,7 +68,7 @@ def _tok20(block, ts, h, frm, to, addr, sym, amount, dec=18):
 
 def test_funding_spam_and_failed_tx():
     txs = [
-        # External funding +1 BNB @ $400 = $400
+        # External funding
         _ext(10, 1000, "0xh1", "0x" + "9" * 40, WALLET, 1.0, gas_bnb=0.000002),
         # Failed outgoing swap: only gas is lost
         _ext(11, 1050, "0xh2", WALLET, ROUTER, 0.2, gas_bnb=0.001, ok=0),
@@ -94,7 +94,7 @@ def test_funding_spam_and_failed_tx():
 
 def test_buy_approve_sell_and_open_position_with_privacy():
     txs = [
-        # Deposit 1.0 BNB @ $400 = $400
+        # Initial deposit
         _ext(100, 1000, "0xfund", "0x" + "9" * 40, WALLET, 1.0),
         # Buy 500 TOKEN_A for 0.2 BNB + 0.001 gas
         _ext(101, 2000, "0xbuy1", WALLET, ROUTER, 0.2, gas_bnb=0.001),
@@ -140,7 +140,7 @@ def test_buy_approve_sell_and_open_position_with_privacy():
     assert len(doc["openPositions"]) == 1
     op = doc["openPositions"][0]
     assert op["symbol"] == "BETA"
-    assert op["markValueUsd"] == 50.0  # 100 * $0.50
+    assert op["markValueUsd"] == 50.0
     assert doc["wallet"]["openValueUsd"] == 50.0
     assert doc["wallet"]["equityUsd"] == round(1.074 * 400.0 + 50.0, 2)
 

@@ -22,7 +22,7 @@ class FundingHistoryUnavailable(ValueError):
 
 
 def fetch_external_flows(wallet, checked):
-    """Return net cash in 1/10,000 USD, dated to the second and bounded by checked."""
+    """Return net cash in accounting ticks, dated to the second and bounded by checked."""
     if not re.fullmatch(r"0x[0-9a-f]{40}", wallet, re.IGNORECASE):
         raise ValueError("Invalid wallet for funding history")
     if type(checked) is not int or checked < 1:

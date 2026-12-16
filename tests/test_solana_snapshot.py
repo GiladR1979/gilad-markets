@@ -84,9 +84,9 @@ def test_funding_flows_and_ignores_failed_or_spam_airdrop():
 
 def test_round_trip_partial_open_and_privacy_boundary():
     txs = [
-        # External deposit: +3 SOL at $100/SOL = $300
+        # External deposit
         _tx(10, 1000, pre_sol=0.0, post_sol=3.0),
-        # Buy 1000 MINT_A spending 1.0 SOL ($100)
+        # Buy 1000 MINT_A spending 1.0 SOL
         _tx(
             11,
             2000,
@@ -95,7 +95,7 @@ def test_round_trip_partial_open_and_privacy_boundary():
             pre_toks=[],
             post_toks=[_tok(MINT_A, 1000.0)],
         ),
-        # Sell all 1000 MINT_A receiving 1.4 SOL ($140) -> +$40 profit
+        # Sell all 1000 MINT_A receiving 1.4 SOL at a profit
         _tx(
             12,
             5600,
@@ -104,7 +104,7 @@ def test_round_trip_partial_open_and_privacy_boundary():
             pre_toks=[_tok(MINT_A, 1000.0)],
             post_toks=[],
         ),
-        # Re-enter MINT_A: buy 500 spending 0.5 SOL ($50) -> still open
+        # Re-enter MINT_A: buy 500 spending 0.5 SOL -> still open
         _tx(
             13,
             6000,
@@ -113,7 +113,7 @@ def test_round_trip_partial_open_and_privacy_boundary():
             pre_toks=[],
             post_toks=[_tok(MINT_A, 500.0)],
         ),
-        # Partial sell on MINT_B after buying 200 for 0.8 SOL ($80), selling 100 for 0.5 SOL ($50)
+        # Partial sell on MINT_B after buying 200 for 0.8 SOL, selling 100 for 0.5 SOL
         _tx(
             14,
             6200,
@@ -155,9 +155,9 @@ def test_round_trip_partial_open_and_privacy_boundary():
 
     assert len(doc["openPositions"]) == 2
     by_sym = {p["symbol"]: p for p in doc["openPositions"]}
-    # MINT_A open: 500 * $0.12 = $60 mark vs $50 cost -> +$10 unrealized
+    # MINT_A has an unrealized gain.
     assert by_sym["BONK"]["unrealizedPnl"] == 10 * PNL_SCALE
-    # MINT_B open: $50 realized + (100 * $0.60 = $60 mark) - $80 cost -> +$30 unrealized
+    # MINT_B has a realized gain and remaining inventory.
     assert by_sym["JUP"]["unrealizedPnl"] == 30 * PNL_SCALE
     assert by_sym["JUP"]["buys"] == 1 and by_sym["JUP"]["sells"] == 1
     assert doc["wallet"]["openValueUsd"] == 120.0

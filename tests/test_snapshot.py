@@ -144,11 +144,13 @@ def test_publish_skips_unchanged_provisional_marks_within_six_hours(monkeypatch)
     import base64
     import json
     from tools import publish
+    from tools.public_data import public_snapshot
 
     old_doc = {
         "version": 1,
         "checked": 1000,
-        "deals": [],
+        "unit": 10000,
+        "deals": [{"pnl": 0, "history": {"openingEquity": {"at": 1, "value": 100000}}}],
         "provisional": [
             {
                 "market": "Open market",
@@ -158,7 +160,7 @@ def test_publish_skips_unchanged_provisional_marks_within_six_hours(monkeypatch)
             }
         ],
     }
-    encoded = base64.b64encode((json.dumps(old_doc) + "\n").encode()).decode("ascii")
+    encoded = base64.b64encode(json.dumps(public_snapshot(old_doc)).encode()).decode("ascii")
     writes = []
 
     def fake_github(gh, endpoint, *, body=None, method="PUT"):

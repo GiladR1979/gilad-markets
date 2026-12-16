@@ -707,7 +707,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
         }
     if btc is not None:
         version_meta[BTC_TAG] = {
-            "label": "BTC 90¢",
+            "label": "BTC90",
             "release": release_name(btc_dir),
             "since": btc.since,
             "family": periods[BTC_TAG][1],
@@ -837,13 +837,18 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
 
 
 if __name__ == "__main__":
+    if __package__:
+        from .public_data import public_snapshot
+    else:
+        from public_data import public_snapshot
+
     parser = argparse.ArgumentParser()
     parser.add_argument("ledger", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--tag-repo", required=True)
     parser.add_argument("--gh", default="gh")
     args = parser.parse_args()
-    result = snapshot(args.ledger, args.tag_repo, args.gh)
+    result = public_snapshot(snapshot(args.ledger, args.tag_repo, args.gh))
     args.output.write_text(
         json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n",
         encoding="utf-8",

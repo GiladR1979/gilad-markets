@@ -12,13 +12,13 @@
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="dashboard.css?v=v8-btc90" />
     <script src="comments.js?v=v7-pretty-numbers" defer></script>
-    <script src="deal-cards.js?v=v7-pretty-numbers" defer></script>
+    <script src="deal-cards.js?v=relative-2" defer></script>
     <script src="deal-performance.js" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
-    <script src="apy-card.js?v=v7-pretty-numbers" defer></script>
-    <script src="deal-snapshot.js?v=1" defer></script>
-    <script src="dashboard.js?v=v9-snapshot" defer></script>
-    <script src="crypto-bot.js?v=v7-pretty-numbers" defer></script>
+    <script src="apy-card.js?v=relative-2" defer></script>
+    <script src="deal-snapshot.js?v=relative-2" defer></script>
+    <script src="dashboard.js?v=relative-2" defer></script>
+    <script src="crypto-bot.js?v=relative-2" defer></script>
   </head>
   <body>
     <a class="skip" href="#performance">Skip to performance</a>
@@ -43,7 +43,7 @@
         <div class="hero-text">
           <div class="kicker"><i></i> POLYMARKET BOT</div>
           <h1 id="title" lang="he" dir="rtl">האם הגלעד מליונר?</h1>
-          <p>Market-by-market returns from Gilad’s trading account.</p>
+          <p>P&amp;L is shown as a percentage of starting equity.</p>
         </div>
       </section>
       <div id="notice" class="notice" role="status" hidden></div>
@@ -126,7 +126,7 @@
               role="img"
               tabindex="0"
               id="plot"
-              aria-label="Cumulative reported profit, US dollars."
+              aria-label="Cumulative reported profit, percentage of starting equity."
             ></svg>
             <output class="tip" id="tip" hidden></output>
           </div>
@@ -202,7 +202,7 @@
               <summary>Calculation details</summary>
               <dl id="apy-inputs" hidden>
                 <div>
-                  <dt>Starting account equity</dt>
+                  <dt>Opening equity index</dt>
                   <dd id="apy-equity"></dd>
                 </div>
                 <div id="apy-equity-at-row" hidden>
@@ -361,11 +361,11 @@
           </article>
           <article class="stat" id="solEquityCard">
             <div class="stat-top">
-              <span>Live Wallet Equity</span
+              <span>Open positions</span
               ><span class="glyph gold" data-icon="wallet"></span>
             </div>
             <div class="big" id="solEquity">—</div>
-            <p id="solEquitySub">Checking SOL balance…</p>
+            <p id="solEquitySub">Checking positions…</p>
           </article>
           <article class="stat" id="solCountCard">
             <div class="stat-top">
@@ -386,7 +386,7 @@
               <div>
                 <h3>Solana cumulative profit</h3>
                 <p id="solChartSubtitle">
-                  Realized USD P&amp;L across closed Solana trades
+                  Share of starting equity from closed Solana trades
                 </p>
               </div>
               <div class="ranges" role="group" aria-label="Solana chart range">
@@ -412,7 +412,7 @@
                 role="img"
                 tabindex="0"
                 id="solPlot"
-                aria-label="Cumulative Solana realized profit, US dollars."
+                aria-label="Cumulative Solana realized profit, percentage of starting equity."
               ></svg>
               <output class="tip" id="solTip" hidden></output>
             </div>
@@ -449,7 +449,7 @@
                 <summary>Calculation details</summary>
                 <dl id="sol-apy-inputs" hidden>
                   <div>
-                    <dt>Starting wallet equity</dt>
+                    <dt>Opening equity index</dt>
                     <dd id="sol-apy-equity"></dd>
                   </div>
                   <div id="sol-apy-equity-at-row" hidden>
@@ -516,7 +516,7 @@
             <div>
               <h3 id="sol-open-title">Active SOL positions</h3>
               <p id="solOpenSubtitle">
-                Live token holdings, entry cost &amp; mark-to-market
+                Active tokens and relative performance
               </p>
             </div>
             <span id="solOpenMeta" class="open-meta">Checking…</span>
@@ -596,11 +596,11 @@
           </article>
           <article class="stat" id="bnbEquityCard">
             <div class="stat-top">
-              <span>Live Wallet Equity</span
+              <span>Open positions</span
               ><span class="glyph gold" data-icon="wallet"></span>
             </div>
             <div class="big" id="bnbEquity">—</div>
-            <p id="bnbEquitySub">Checking BNB balance…</p>
+            <p id="bnbEquitySub">Checking positions…</p>
           </article>
           <article class="stat" id="bnbCountCard">
             <div class="stat-top">
@@ -621,7 +621,7 @@
               <div>
                 <h3>BNB cumulative profit</h3>
                 <p id="bnbChartSubtitle">
-                  Realized USD P&amp;L across closed BSC trades
+                  Share of starting equity from closed BSC trades
                 </p>
               </div>
               <div class="ranges" role="group" aria-label="BNB chart range">
@@ -647,7 +647,7 @@
                 role="img"
                 tabindex="0"
                 id="bnbPlot"
-                aria-label="Cumulative BNB realized profit, US dollars."
+                aria-label="Cumulative BNB realized profit, percentage of starting equity."
               ></svg>
               <output class="tip" id="bnbTip" hidden></output>
             </div>
@@ -685,7 +685,7 @@
                 <summary>Calculation details</summary>
                 <dl id="bnb-apy-inputs" hidden>
                   <div>
-                    <dt>Starting wallet equity</dt>
+                    <dt>Opening equity index</dt>
                     <dd id="bnb-apy-equity"></dd>
                   </div>
                   <div id="bnb-apy-equity-at-row" hidden>
@@ -711,7 +711,7 @@
                 </dl>
                 <p>
                   BNB bot APY is computed independently from Polymarket and
-                  Solana using the bot’s starting BNB wallet equity, dated
+                  BNB Smart Chain using the bot’s starting BNB wallet equity, dated
                   on-chain deposits or withdrawals, and realized BEP-20 trade
                   proceeds net of swap and gas fees.
                 </p>
@@ -752,7 +752,7 @@
             <div>
               <h3 id="bnb-open-title">Active BNB positions</h3>
               <p id="bnbOpenSubtitle">
-                Live token holdings, entry cost &amp; mark-to-market
+                Active tokens and relative performance
               </p>
             </div>
             <span id="bnbOpenMeta" class="open-meta">Checking…</span>
@@ -856,11 +856,21 @@
         update the final P&amp;L. The card shows later bookings separately when
         their timing is known. All deal times use your local time zone.
       </p>
+      <h3>What do the percentages mean?</h3>
+      <p>
+        Each account’s earliest verified opening equity is the reference point
+        (100%). Every deal and chart shows its contribution relative to that
+        same starting amount. These percentages add up across deals. They
+        differ from the return on an individual trade and from the APY, which
+        uses the selected period’s opening equity and dated transfers.
+        Later deposits can make cumulative losses exceed the starting equity.
+        Values are rounded before publication, so returns and APY are estimates.
+      </p>
       <h3>How is profit calculated?</h3>
       <p>
         We add realized P&amp;L across both sides of each deal. For shares still
         carried as open at confirmed settlement, we also include the final
-        payout minus their remaining cost. Losing shares pay $0 even if they
+        payout minus their remaining cost. Losing shares have no payout even if they
         stay in the wallet. Each market counts once, including after redemption.
         The account total includes manual activity.
       </p>
@@ -869,7 +879,7 @@
         An open position triggers the rule when its price falls to 1% or less of
         its average entry price. We count a provisional loss only if the whole
         market is underwater after costs and realized gains. Filled shares on
-        opposite sides pair at $1 per complete set. Only the unmatched shares
+        opposite sides receive the full paired payout. Only the unmatched shares
         are valued at their current price. Pending orders provide no offset.
         Each refresh checks the rule again. A recovery removes the provisional
         loss, and a close replaces it with the final result.
@@ -889,7 +899,7 @@
         markets whose purchases reconcile to the bots’ execution ledgers across
         all versions. Numbered tags (Successful4 through Successful8) and
         ShimonTennis include their untagged follow-up commits. OddsBot tracks
-        Crypto odds v2, which currently opens ETH positions. BTC 90¢ tracks
+        Crypto odds v2, which currently opens ETH positions. BTC90 tracks
         verified five-minute Bitcoin trades held to settlement. Both workers
         can run at the same time. Select either to see its own results. Each entry
         keeps the tag of the bot version that opened it, even if it closes
@@ -902,7 +912,7 @@
       <p>
         The blue line estimates P&amp;L from account cash flows and historical
         Polymarket prices while the deal was open. Complementary shares are
-        valued together at $1. For a recorded 99% crash, the diamond shows the
+        valued at their combined payout. For a recorded 99% crash, the diamond shows the
         estimated P&amp;L at that moment when a price is available. Other charts
         end at the close or latest mark. Breaks in the line indicate missing
         prices. Hover, tap or use the arrow keys on a chart to inspect its
@@ -912,7 +922,7 @@
       <p>
         A losing close gets the crying portrait. For other deals, we measure the
         largest fall from a running P&amp;L high, starting at zero, as a
-        percentage of the total dollars invested. A drop under 5% is Smooth, 5%
+        percentage of the the total invested. A drop under 5% is Smooth, 5%
         to under 15% is Troubling, and 15% or more is Nerve-wracking. When too
         few prices are available to rate the ride, the portrait is neutral.
       </p>

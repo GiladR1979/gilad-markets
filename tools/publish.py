@@ -10,11 +10,13 @@ from pathlib import Path
 if __package__:
     from .bnb_snapshot import bnb_snapshot
     from .comments import approved_comments
+    from .public_data import METRIC, UNIT, public_snapshot, public_text
     from .snapshot import snapshot
     from .solana_snapshot import solana_snapshot
 else:
     from bnb_snapshot import bnb_snapshot
     from comments import approved_comments
+    from public_data import METRIC, UNIT, public_snapshot, public_text
     from snapshot import snapshot
     from solana_snapshot import solana_snapshot
 
@@ -61,7 +63,7 @@ def refresh(ledger, repository, gh):
     endpoint = PUBLIC_REPO + "/contents/docs/deals.json"
     previous = github(gh, endpoint + "?ref=main")
     old = json.loads(snapshot_bytes(gh, previous))
-    new = snapshot(ledger, repository, gh)
+    new = public_snapshot(snapshot(ledger, repository, gh))
     if new["checked"] < old["checked"]:
         raise ValueError("Publisher clock predates the published snapshot")
     changed = _comparable_snapshot(new) != _comparable_snapshot(old)
@@ -72,8 +74,12 @@ def refresh(ledger, repository, gh):
 
 
 def publish_json(gh, endpoint, previous, data, message):
+    if not endpoint.endswith("/comments.json") and (
+        data.get("version") != 2 or data.get("metric") != METRIC or data.get("unit") != UNIT
+    ):
+        raise ValueError("Refusing to publish unscaled account data")
     encoded = (
-        json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
     ).encode()
     body = {
         "message": message,
@@ -93,27 +99,8 @@ def publish_json(gh, endpoint, previous, data, message):
     print("Verified published snapshot " + result["commit"]["sha"][:12])
 
 
-def _comparable_chain(doc):
-    wallet = doc.get("wallet") or {}
-    return {
-        "balance": wallet.get("nativeBalance", wallet.get("solBalance")),
-        "funded": wallet.get("fundedNative", wallet.get("fundedSol")),
-        "externalFlows": doc.get("externalFlows"),
-        "openPositions": [
-            {k: v for k, v in row.items() if k not in {"markPrice", "markValueUsd", "unrealizedPnl", "returnPct"}}
-            for row in (doc.get("openPositions") or [])
-        ],
-        "deals": doc.get("deals"),
-    }
-
-
-def _spot_price(doc):
-    wallet = doc.get("wallet") or {}
-    return float(wallet.get("nativePriceUsd", wallet.get("solPriceUsd", 0)) or 0)
-
-
 def _refresh_chain_snapshot(
-    gh, *, label, wallet_filename, docs_filename, builder, message, spot_threshold
+    gh, *, label, wallet_filename, docs_filename, builder, message
 ):
     wallet_file = Path(__file__).resolve().parents[1] / ".local" / wallet_filename
     if not wallet_file.is_file():
@@ -130,13 +117,12 @@ def _refresh_chain_snapshot(
     except RuntimeError:
         previous = None
         old = None
-    new = builder(wallet)
+    new = public_snapshot(builder(wallet))
     if old is not None:
         if new["checked"] < old["checked"]:
             raise ValueError(f"Publisher clock predates the published {label} snapshot")
-        core_changed = _comparable_chain(new) != _comparable_chain(old)
-        spot_moved = abs(_spot_price(new) - _spot_price(old)) >= spot_threshold
-        if not core_changed and not spot_moved and new["checked"] - old["checked"] < 3600:
+        changed = _comparable_snapshot(new) != _comparable_snapshot(old)
+        if not changed and new["checked"] - old["checked"] < 3600:
             print(f"Checked. Published {label} data is current.")
             return
     publish_json(gh, endpoint, previous, new, message)
@@ -150,7 +136,6 @@ def refresh_solana(gh):
         docs_filename="solana.json",
         builder=solana_snapshot,
         message="Refresh Solana bot performance",
-        spot_threshold=0.5,
     )
 
 
@@ -162,7 +147,6 @@ def refresh_bnb(gh):
         docs_filename="bnb.json",
         builder=bnb_snapshot,
         message="Refresh BNB bot performance",
-        spot_threshold=2.0,
     )
 
 
@@ -182,6 +166,8 @@ def refresh_comments(gh):
         return response["data"]
 
     comments = approved_comments(query)
+    for comment in comments:
+        comment["text"] = public_text(comment["text"])
     if comments != json.loads(snapshot_bytes(gh, previous)):
         publish_json(
             gh, endpoint, previous, comments, "Update moderated dashboard comments"

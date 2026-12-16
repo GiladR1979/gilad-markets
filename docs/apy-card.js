@@ -200,7 +200,7 @@ function renderApyCard(estimate, openMarkets = 0) {
     byId("apy-equity").textContent =
       estimate.equity == null
         ? "Unavailable"
-        : usd.format(estimate.equity / data.unit);
+        : contribution(estimate.equity, false);
     const observation = byId("apy-equity-at-row");
     observation.hidden = estimate.equity == null || estimate.equityAt == null;
     if (!observation.hidden) {
@@ -211,11 +211,11 @@ function renderApyCard(estimate, openMarkets = 0) {
       time.title = preciseCloseTime.format(instant);
     }
     byId("apy-pnl").textContent =
-      estimate.pnl == null ? "Unavailable" : cash(estimate.pnl);
+      estimate.pnl == null ? "Unavailable" : contribution(estimate.pnl);
     byId("apy-funding").textContent =
       estimate.flowCount == null || estimate.netFlows == null
         ? "Unverified"
-        : cash(estimate.netFlows) +
+        : contribution(estimate.netFlows) +
           " · " +
           estimate.flowCount.toLocaleString() +
           (estimate.flowCount === 1 ? "\u00a0transfer" : "\u00a0transfers");

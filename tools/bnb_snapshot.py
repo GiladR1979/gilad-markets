@@ -817,13 +817,18 @@ def bnb_snapshot(
 
 
 if __name__ == "__main__":
+    if __package__:
+        from .public_data import public_snapshot
+    else:
+        from public_data import public_snapshot
+
     parser = argparse.ArgumentParser()
     parser.add_argument("wallet_file", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--rpc", default=None)
     args = parser.parse_args()
     wallet_addr = args.wallet_file.read_text(encoding="utf-8").strip()
-    doc = bnb_snapshot(wallet_addr, rpc_url=args.rpc)
+    doc = public_snapshot(bnb_snapshot(wallet_addr, rpc_url=args.rpc))
     args.output.write_text(
         json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n",
         encoding="utf-8",

@@ -142,7 +142,7 @@ def money_units(value):
 
 class Inventory(NamedTuple):
     at: int
-    base: Decimal  # cash flows plus the $1 value of each filled complementary pair
+    base: Decimal  # cash flows plus the redemption value of each filled complementary pair
     exposed: str
     excess: Decimal
     fills: dict
@@ -273,7 +273,7 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
         for token in added & removed:
             # Same-second mixed fills have no intra-second ordering in the activity API.
             averages[token] = None
-        # Matching binary shares are worth their $1 complete-set redemption.
+        # Matching binary shares are worth their complete-set redemption.
         paired = (
             max(Decimal(0), min(balances.values())) if len(tokens) == 2 else Decimal(0)
         )

@@ -1,46 +1,6 @@
 "use strict";
 
 (() => {
-  const usdPrecise = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
-  function fmtTokenPrice(price) {
-    if (price == null || !Number.isFinite(price) || price <= 0) return "—";
-    if (price >= 1)
-      return "$" + price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-    if (price >= 0.01)
-      return "$" + price.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-    const exp = Math.floor(Math.log10(price));
-    let zeroCount = Math.max(0, -exp - 1);
-    let sig = Math.round(price * Math.pow(10, zeroCount + 3));
-    if (sig >= 1000) {
-      sig = Math.round(sig / 10);
-      zeroCount = Math.max(0, zeroCount - 1);
-    }
-    if (zeroCount <= 4) {
-      return "$" + price.toFixed(zeroCount + 3).replace(/\.?0+$/, "");
-    }
-    const sub = String(zeroCount).replace(/\d/g, (d) =>
-      String.fromCharCode(0x2080 + Number(d)),
-    );
-    const sigStr = String(sig).replace(/0+$/, "") || "0";
-    return `$0.0${sub}${sigStr}`;
-  }
-
-  function fmtQty(qty) {
-    if (qty == null || !Number.isFinite(qty)) return "—";
-    const abs = Math.abs(qty);
-    if (abs >= 1e12) return Number((qty / 1e12).toFixed(2)) + "T";
-    if (abs >= 1e9) return Number((qty / 1e9).toFixed(2)) + "B";
-    if (abs >= 1e6) return Number((qty / 1e6).toFixed(2)) + "M";
-    if (abs >= 1e3) return Number((qty / 1e3).toFixed(1)) + "K";
-    return qty.toLocaleString("en-US", { maximumFractionDigits: abs < 10 ? 2 : 0 });
-  }
-
   function fmtPct(pct) {
     if (pct == null || !Number.isFinite(pct)) return "—";
     const s = pct > 0 ? "+" : pct < 0 ? "−" : "";
@@ -71,36 +31,12 @@
     let inspection = null;
     let activePoint = 0;
 
-    const unitScale = () => botData?.unit ?? 10000;
-    const walletInfo = () => botData?.wallet ?? {};
-    const nativeBalance = (w) => w.nativeBalance ?? w.solBalance;
-    const nativePrice = (w) => w.nativePriceUsd ?? w.solPriceUsd;
-    const fundedNative = (w) => w.fundedNative ?? w.fundedSol;
-    const dealPnlNative = (d) => d.pnlNative ?? d.pnlSol ?? 0;
-    const dealCostNative = (d) => d.costNative ?? d.costSol;
-    const dealProceedsNative = (d) => d.proceedsNative ?? d.proceedsSol;
-    const dealFeesNative = (d) => d.feesNative ?? d.feesSol;
-    const dealShortAddr = (d) => d.tokenShort ?? d.mintShort ?? "";
+    const unitScale = () => botData.unit;
 
-    function botCash(units) {
-      const x = Math.abs(units) / unitScale();
-      const val = x > 0 && x < 0.005 ? "<$0.01" : usdPrecise.format(x);
-      return (units < 0 ? "−" : units > 0 ? "+" : "") + val;
-    }
-
-    function fmtNative(amount, { signed = false } = {}) {
-      if (amount == null || Number.isNaN(amount)) return "—";
-      const abs = Math.abs(amount);
-      const digits = abs > 0 && abs < 0.01 ? 5 : abs < 1 ? 4 : 3;
-      const num = abs.toLocaleString("en-US", { maximumFractionDigits: digits });
-      const prefix = signed ? (amount > 0 ? "+" : amount < 0 ? "−" : "") : amount < 0 ? "−" : "";
-      return `${prefix}${num} ${sym}`;
-    }
-
-    function setMoney(id, units) {
+    function setContribution(id, units) {
       const el = byId(id);
       if (!el) return;
-      el.textContent = botCash(units);
+      el.textContent = contribution(units);
       el.classList.remove("pos", "neg");
       if (signClass(units)) el.classList.add(signClass(units));
     }
@@ -113,38 +49,24 @@
     }
 
     function updateSummary() {
-      const w = walletInfo();
       const deals = botData.deals ?? [];
       const open = botData.openPositions ?? [];
       const realized = sum(deals);
-      const realizedNative = deals.reduce((acc, d) => acc + dealPnlNative(d), 0);
       const unrealized = open.reduce(
         (acc, row) => (row.unrealizedPnl != null ? acc + row.unrealizedPnl : acc),
         0,
       );
       const combinedPnl = realized + unrealized;
 
-      setMoney(`${p}Pnl`, combinedPnl);
+      setContribution(`${p}Pnl`, combinedPnl);
       byId(`${p}PnlCard`).dataset.tone =
         combinedPnl > 0 ? "pos" : combinedPnl < 0 ? "neg" : "flat";
 
-      const pnlParts = [];
-      if (deals.length)
-        pnlParts.push(`Realized ${botCash(realized)} (${fmtNative(realizedNative, { signed: true })})`);
-      else pnlParts.push("No closed trades yet");
-      if (open.length) pnlParts.push(`Open ${botCash(unrealized)}`);
-      if (w.fundedUsd)
-        pnlParts.push(`Funded $${w.fundedUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-      byId(`${p}PnlSub`).textContent = pnlParts.join(" · ");
-
-      byId(`${p}Equity`).textContent =
-        w.equityUsd != null ? usdPrecise.format(w.equityUsd) : "—";
-      byId(`${p}EquityCard`).dataset.tone =
-        (w.equityUsd ?? 0) > 0 ? "pos" : "flat";
-      const px = nativePrice(w);
-      const spotStr = px != null ? `$${px.toFixed(2)}/${sym}` : sym;
-      byId(`${p}EquitySub`).textContent =
-        `${fmtNative(nativeBalance(w))} free · ${fmtNative(fundedNative(w))} net funded @ ${spotStr}`;
+      byId(`${p}PnlSub`).textContent = open.length
+        ? `Closed ${contribution(realized)} · Open ${contribution(unrealized)}`
+        : "Share of starting equity";
+      byId(`${p}Equity`).textContent = String(open.length);
+      byId(`${p}EquitySub`).textContent = open.length ? "Currently held" : "No active positions";
 
       byId(`${p}Count`).textContent = deals.length.toLocaleString("en-US");
       const countBar = byId(`${p}CountBar`);
@@ -168,17 +90,13 @@
         byId(`${p}CountSub`).textContent =
           `First ${sym} close · ${localCloseTime.format(earliest * 1000)}`;
       } else {
-        byId(`${p}CountSub`).textContent = w.firstFundedAt
-          ? `Wallet funded · ${localCloseTime.format(w.firstFundedAt * 1000)}`
-          : `Waiting for first closed ${sym} deal`;
+        byId(`${p}CountSub`).textContent = `Waiting for first closed ${sym} deal`;
       }
 
       const badge = byId(`${p}LiveBadge`);
       if (badge) badge.hidden = !botData.live;
-      const bal = nativeBalance(w);
       const statusParts = [botData.bot ?? cfg.defaultBot, cfg.chainLabel];
       if (open.length) statusParts.push(`${open.length} open`);
-      if (bal != null) statusParts.push(fmtNative(bal));
       statusParts.push(
         "Updated " + dateAt(botData.checked, { dateStyle: "medium", timeStyle: "short" }) + " UTC",
       );
@@ -307,9 +225,8 @@
       const inputs = byId(`${p}-apy-inputs`);
       inputs.hidden = estimate.start == null && estimate.pnl == null;
       if (!inputs.hidden) {
-        const unit = unitScale();
         byId(`${p}-apy-equity`).textContent =
-          estimate.equity == null ? "Unavailable" : usdPrecise.format(estimate.equity / unit);
+          estimate.equity == null ? "Unavailable" : contribution(estimate.equity, false);
         const eqRow = byId(`${p}-apy-equity-at-row`);
         eqRow.hidden = estimate.equity == null || estimate.equityAt == null;
         if (!eqRow.hidden) {
@@ -320,11 +237,11 @@
           timeEl.title = preciseCloseTime.format(instant);
         }
         byId(`${p}-apy-pnl`).textContent =
-          estimate.pnl == null ? "Unavailable" : botCash(estimate.pnl);
+          estimate.pnl == null ? "Unavailable" : contribution(estimate.pnl);
         byId(`${p}-apy-funding`).textContent =
           estimate.flowCount == null || estimate.netFlows == null
             ? "Unverified"
-            : `${botCash(estimate.netFlows)} · ${estimate.flowCount.toLocaleString()} ${estimate.flowCount === 1 ? "transfer" : "transfers"}`;
+            : `${contribution(estimate.netFlows)} · ${estimate.flowCount.toLocaleString()} ${estimate.flowCount === 1 ? "transfer" : "transfers"}`;
         byId(`${p}-apy-return-label`).textContent = funded
           ? "Money-weighted return"
           : "Period return";
@@ -361,7 +278,7 @@
       );
 
       const winEl = byId(`${p}WindowResult`);
-      winEl.textContent = "Period P&L  " + botCash(total);
+      winEl.textContent = "Period P&L  " + contribution(total);
       winEl.classList.remove("pos", "neg");
       if (signClass(total)) winEl.classList.add(signClass(total));
       const lineKey = document.querySelector(`.${p}-line-key`);
@@ -413,8 +330,7 @@
           v,
           labelText:
             (v < -1e-8 ? "−" : "") +
-            "$" +
-            Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 }),
+            Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "%",
         });
       }
       const maxLabelLen = Math.max(...yTicks.map((t) => t.labelText.length), 4);
@@ -552,7 +468,7 @@
       ball.setAttribute("cx", px);
       ball.setAttribute("cy", py);
       const suffix = pt.label ? " · " + pt.label : "";
-      tip.textContent = localCloseTime.format(pt.t * 1000) + " · " + botCash(pt.v) + suffix;
+      tip.textContent = localCloseTime.format(pt.t * 1000) + " · " + contribution(pt.v) + suffix;
       tip.hidden = false;
       tip.style.left =
         Math.max(4, Math.min(w - tip.offsetWidth - 4, px - tip.offsetWidth / 2)) + "px";
@@ -569,14 +485,12 @@
       if (!open.length) {
         rowsEl.hidden = true;
         emptyEl.hidden = false;
-        const w = walletInfo();
-        const bal = nativeBalance(w);
         metaEl.textContent = "0 open positions";
         emptyEl.replaceChildren(
           span(
             "strong",
             "",
-            `Wallet funded (${fmtNative(bal)} · ${w.equityUsd != null ? usdPrecise.format(w.equityUsd) : "—"}) & standing by`,
+            "Standing by",
           ),
           span(
             "span",
@@ -597,7 +511,7 @@
         const source = span("div", "open-source", "");
         source.append(
           span("span", `${p}-badge-dot`, ""),
-          document.createTextNode(dealShortAddr(pos)),
+          document.createTextNode(sym),
           span("span", "live-tag", "OPEN"),
         );
         const opened = span(
@@ -616,7 +530,7 @@
         const pnlEl = span(
           "strong",
           "sol-open-pnl " + (uPnl != null ? signClass(uPnl) : ""),
-          uPnl != null ? botCash(uPnl) : "Cost $" + pos.costUsd.toFixed(2),
+          uPnl != null ? contribution(uPnl) : "Awaiting mark",
         );
         titleRow.append(title, pnlEl);
 
@@ -627,21 +541,14 @@
           span(
             "span",
             "pos-meta",
-            `${fmtTokenPrice(pos.entryPrice)} → ${fmtTokenPrice(pos.markPrice)} · ${fmtQty(pos.remainingQty)} tokens`,
+            `Position return ${fmtPct(pos.returnPct)}`,
           ),
         );
         pillRow.append(longBadge);
 
         const meta = span("div", "sol-metrics", "");
         meta.append(
-          span("span", "", `Cost ${fmtNative(dealCostNative(pos))} ($${pos.costUsd.toFixed(2)})`),
-          span(
-            "span",
-            "",
-            pos.markValueUsd != null
-              ? `Mark $${pos.markValueUsd.toFixed(2)}${pos.returnPct != null ? " (" + fmtPct(pos.returnPct) + ")" : ""}`
-              : `Fills ${pos.buys}B / ${pos.sells}S`,
-          ),
+          span("span", "", `Fills ${pos.buys}B / ${pos.sells}S`),
         );
 
         card.append(head, titleRow, pillRow, meta);
@@ -658,7 +565,7 @@
       if (!items.length) {
         const msg = (botData.deals ?? []).length
           ? `No ${sym} deals match these filters.`
-          : `No closed ${sym} trades yet — completed deals will appear here with full entry, exit, hold time, and P&L details.`;
+          : `No closed ${sym} trades yet — completed deals will appear here with hold time and relative performance.`;
         const empty = span("li", "empty", msg);
         if ((botData.deals ?? []).length) {
           const reset = document.createElement("button");
@@ -683,7 +590,7 @@
           const source = span("div", "deal-source", "");
           source.append(
             span("span", `${p}-badge-dot`, ""),
-            document.createTextNode(`${dealShortAddr(deal)} · ${deal.buys}B / ${deal.sells}S`),
+            document.createTextNode(`${sym} · ${deal.buys}B / ${deal.sells}S`),
           );
           const h4 = span("h4", "market-name sol-market", deal.symbol);
           if (deal.name && deal.name !== deal.symbol) {
@@ -693,11 +600,11 @@
 
           const rightHead = span("div", "sol-deal-pnl-col", "");
           rightHead.append(
-            span("strong", "pnl " + signClass(deal.pnl), botCash(deal.pnl)),
+            span("strong", "pnl " + signClass(deal.pnl), contribution(deal.pnl)),
             span(
               "span",
               "sol-pnl-sub",
-              `${fmtNative(dealPnlNative(deal), { signed: true })} (${fmtPct(deal.returnPct)})`,
+              "Of starting equity",
             ),
           );
           head.append(leftHead, rightHead);
@@ -713,17 +620,17 @@
             span(
               "span",
               "pos-meta",
-              `${fmtTokenPrice(deal.entryPrice)} → ${fmtTokenPrice(deal.exitPrice)} · ${fmtQty(deal.qty)}`,
+              `Trade return ${fmtPct(deal.returnPct)}`,
             ),
           );
           badges.append(sideBadge);
 
           const metrics = span("div", "sol-metrics-grid", "");
           for (const [label, val] of [
-            ["Invested", `${fmtNative(dealCostNative(deal))} ($${deal.costUsd.toFixed(2)})`],
-            ["Proceeds", `${fmtNative(dealProceedsNative(deal))} ($${deal.proceedsUsd.toFixed(2)})`],
+            ["Buys", deal.buys],
+            ["Sells", deal.sells],
             ["Hold time", fmtHold(deal.holdSec)],
-            ["Network fees", fmtNative(dealFeesNative(deal))],
+            ["Result", deal.pnl > 0 ? "Win" : deal.pnl < 0 ? "Loss" : "Flat"],
           ]) {
             const cell = span("div", "", "");
             cell.append(span("span", "sol-metric-label", label), span("strong", "", val));
@@ -763,8 +670,7 @@
       visible = deals.filter((d) => {
         const textMatch =
           d.symbol.toLocaleLowerCase().includes(term) ||
-          (d.name ?? "").toLocaleLowerCase().includes(term) ||
-          dealShortAddr(d).toLocaleLowerCase().includes(term);
+          (d.name ?? "").toLocaleLowerCase().includes(term);
         if (!textMatch) return false;
         if (filter === "win") return d.pnl > 0;
         if (filter === "loss") return d.pnl < 0;
@@ -840,7 +746,10 @@
       try {
         const response = await fetch(cfg.file, { cache: "no-cache" });
         if (!response.ok) throw new Error(String(response.status));
-        botData = await response.json();
+        const next = await response.json();
+        if (next.version !== 2 || next.metric !== "percentOfStartingEquity" || next.unit !== 1000)
+          throw new Error("Incompatible snapshot");
+        botData = next;
       } catch {
         byId(`${p}StatusMeta`).textContent = `${cfg.chainLabel} snapshot pending`;
         byId(`${p}EquitySub`).textContent = `Waiting for first ${sym} snapshot publish`;

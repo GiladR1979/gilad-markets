@@ -2,10 +2,6 @@
 
 const byId = (id) => document.getElementById(id);
 const ns = "http://www.w3.org/2000/svg";
-const usd = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
 const localCloseTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -90,10 +86,12 @@ for (const slot of document.querySelectorAll("[data-icon]")) {
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const signClass = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
-function cash(units) {
-  const x = Math.abs(units) / data.unit;
-  const value = x > 0 && x < 0.005 ? "<$0.01" : usd.format(x);
-  return (units < 0 ? "−" : units > 0 ? "+" : "") + value;
+function contribution(units, signed = true) {
+  const value = Math.abs(units) / 1000;
+  const sign = units < 0 ? "−" : signed && units > 0 ? "+" : "";
+  return sign + value.toLocaleString("en-US", {
+    maximumFractionDigits: value < 1 ? 3 : 2,
+  }) + "%";
 }
 function dateAt(
   seconds,
@@ -109,9 +107,9 @@ function span(tag, className, text) {
   el.textContent = text;
   return el;
 }
-function setMoney(id, amount) {
+function setContribution(id, amount) {
   const el = byId(id);
-  el.textContent = cash(amount);
+  el.textContent = contribution(amount);
   el.classList.remove("pos", "neg");
   if (signClass(amount)) el.classList.add(signClass(amount));
 }
@@ -126,7 +124,7 @@ function eraColor(tag, index = 0) {
 }
 
 function compactTagName(tag) {
-  if (tag === "BTC 90¢") return "BTC";
+  if (tag === "BTC90") return "BTC";
   const m = /^Successful(\d+)$/.exec(tag);
   if (m) return "S" + m[1];
   if (tag === "ShimonTennis") return "Tennis";
@@ -233,10 +231,10 @@ function updateSummary() {
     : results.filter((r) => r.method);
   const marked = data.provisional ?? [];
   byId("ruleSummary").textContent = marked.length
-    ? "Includes " + cash(sum(marked)) + " in provisional losses"
-    : "All account activity";
+    ? "Includes " + contribution(sum(marked)) + " in provisional losses"
+    : "Share of starting equity";
   const accountTotal = sum(results);
-  setMoney("total", accountTotal);
+  setContribution("total", accountTotal);
   const accountCard = byId("accountCard");
   if (accountCard) {
     accountCard.dataset.tone =
@@ -272,7 +270,7 @@ function updateSummary() {
     latestCard.dataset.tone = "flat";
   } else {
     const featuredTotal = sum(featuredDeals);
-    setMoney("latest", featuredTotal);
+    setContribution("latest", featuredTotal);
     latestCard.dataset.tone =
       featuredTotal > 0 ? "pos" : featuredTotal < 0 ? "neg" : "flat";
   }
@@ -634,7 +632,7 @@ function showEraTip(era, px) {
   const live = era.live ? "LIVE · " : "";
   const family = era.family ? `${era.family} · ` : "";
   tip.style.left = "0px";
-  tip.textContent = `${live}${era.label} · ${family}${cash(era.pnl)} (${count} ${count === 1 ? "deal" : "deals"}${open})`;
+  tip.textContent = `${live}${era.label} · ${family}${contribution(era.pnl)} (${count} ${count === 1 ? "deal" : "deals"}${open})`;
   tip.hidden = false;
   const plotW = byId("plot").getBoundingClientRect().width;
   tip.style.left =
@@ -865,7 +863,7 @@ function draw() {
   const end = win.end;
   renderOutcomes(contributing, win);
   const windowEl = byId("windowResult");
-  windowEl.textContent = "Period P&L  " + cash(total);
+  windowEl.textContent = "Period P&L  " + contribution(total);
   windowEl.classList.remove("pos", "neg");
   if (signClass(total)) windowEl.classList.add(signClass(total));
   const neg = total < 0;
@@ -880,7 +878,7 @@ function draw() {
   plot.setAttribute("viewBox", `0 0 ${w} ${h}`);
   plot.setAttribute(
     "aria-label",
-    `Cumulative profit. ${contributing.length} deals, period P&L ${cash(total)}. Use arrow keys to inspect dates.`,
+    `Cumulative profit. ${contributing.length} deals, period P&L ${contribution(total)}. Use arrow keys to inspect dates.`,
   );
 
   const visibleEras = eras.filter((era) => {
@@ -929,8 +927,7 @@ function draw() {
   for (let v = low, i = 0; v <= high + step / 100 && i < 12; v += step, i++) {
     const labelText =
       (v < -1e-8 ? "−" : "") +
-      "$" +
-      Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+      Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "%";
     yTicks.push({ v, labelText });
   }
   const maxLabelLen = Math.max(...yTicks.map((t) => t.labelText.length), 4);
@@ -1133,7 +1130,7 @@ function inspect(index) {
   const tagSuffix = p.tag ? " · " + p.tag : "";
   tip.style.left = "0px";
   tip.textContent =
-    localCloseTime.format(p.t * 1000) + " · " + cash(p.v) + tagSuffix;
+    localCloseTime.format(p.t * 1000) + " · " + contribution(p.v) + tagSuffix;
   tip.hidden = false;
   tip.style.left =
     Math.max(4, Math.min(w - tip.offsetWidth - 4, px - tip.offsetWidth / 2)) + "px";
@@ -1382,9 +1379,9 @@ function renderOpenPositions() {
       hasUnrealized = true;
     }
   }
-  const subParts = [scopeDisplayName(activeScope), "Entry, live mark & active shares"];
-  if (totalRealized) subParts.push(`${cash(totalRealized)} realized on open markets`);
-  if (hasUnrealized) subParts.push(`${cash(totalUnrealized)} open`);
+  const subParts = [scopeDisplayName(activeScope), "Active positions"];
+  if (totalRealized) subParts.push(`${contribution(totalRealized)} realized on open markets`);
+  if (hasUnrealized) subParts.push(`${contribution(totalUnrealized)} open`);
   byId("openSubtitle").textContent = subParts.join(" · ");
   byId("openMeta").textContent =
     `${items.length} open ${items.length === 1 ? "market" : "markets"}`;
