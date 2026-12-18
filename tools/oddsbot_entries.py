@@ -50,19 +50,38 @@ def _positive_decimal(value):
     return dec
 
 
-def _verify_wallet(directory, wallet):
+def _verify_wallet(directory, wallet, started):
     log_path = directory / "logs" / "oddsbot.log"
     if not log_path.is_file():
         raise ValueError("OddsBot wallet differs from dashboard wallet")
     expected = f"{wallet[:6].lower()}...{wallet[-4:].lower()}"
-    matches = []
+    matched = False
+    opening = None
     with log_path.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             found = AUTH_RE.search(line)
-            if found:
-                matches.append(found.group(1).lower())
-    if not matches or any(item != expected for item in matches):
+            if not found:
+                continue
+            if found.group(1).lower() != expected:
+                raise ValueError("OddsBot wallet differs from dashboard wallet")
+            if matched:
+                continue
+            matched = True
+            # The live state adjusts start_balance on every transfer. Only a
+            # contemporaneous, wallet-matched startup record is historical.
+            balances = re.search(r"pUSD balance ([\d.]+)\s+start_balance ([\d.]+)", line)
+            if not balances:
+                continue
+            try:
+                at = datetime.fromisoformat(line[:19]).replace(tzinfo=started.tzinfo)
+                cash, initial = map(_positive_decimal, balances.groups())
+            except ValueError:
+                continue
+            if 0 <= (at - started).total_seconds() <= 60 and cash == initial:
+                opening = (at.timestamp(), round(cash * ATOMS_SCALE))
+    if not matched:
         raise ValueError("OddsBot wallet differs from dashboard wallet")
+    return opening
 
 
 def source_commit(directory):
@@ -87,16 +106,11 @@ def oddsbot_entries(directory, wallet, rows, *, now=None):
     """Read confirmed OddsBot fills and flat equity checkpoints for the matched wallet."""
     directory = Path(directory)
     clock = time.time() if now is None else now
-    _verify_wallet(directory, wallet)
-
     state_path = directory / "state" / "live_state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     since = _parse_iso(state.get("started_at"))
-    equity_points = []
-    start_balance = state.get("start_balance")
-    if start_balance is not None:
-        bal = _positive_decimal(start_balance)
-        equity_points.append((since, round(bal * ATOMS_SCALE)))
+    opening = _verify_wallet(directory, wallet, datetime.fromisoformat(state["started_at"]))
+    equity_points = [opening] if opening else []
 
     family = "Crypto odds"
     live = False

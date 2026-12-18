@@ -4,7 +4,7 @@ import re
 from fractions import Fraction
 
 
-UNIT = 1000  # integer ticks per percentage point, rounded before publication
+UNIT = 100_000  # retain precision when hundreds of small returns are added
 METRIC = "percentOfStartingEquity"
 _NUMBER = r"(?:\d+(?:[.,]\d+)*|[.,]\d+)(?:[kmbt]\b)?"
 _CURRENCY = r"(?:(?:US\s*)?\$|\bUSD[CT]?|¢)"

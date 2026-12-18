@@ -147,6 +147,16 @@ def test_oddsbot_reconciles_fills_equity_and_live_status(tmp_path):
     }
 
 
+def test_later_funding_cannot_change_the_startup_observation(tmp_path):
+    _write_oddsbot_fixture(tmp_path, start_balance=900)
+    data = oddsbot_entries(tmp_path, WALLET, [])
+    # Only the original matched startup log can establish the opening value.
+    assert data.equity_points == [(data.since, 348550000)]
+    path = tmp_path / "logs" / "oddsbot.log"
+    path.write_text(path.read_text().replace("2026-12-01", "2026-12-16"))
+    assert not oddsbot_entries(tmp_path, WALLET, []).equity_points
+
+
 def test_oddsbot_rejects_mismatched_wallet_and_detects_non_live_states(tmp_path):
     _write_oddsbot_fixture(tmp_path, masked="0x9999...9999")
     with pytest.raises(ValueError, match="wallet differs"):

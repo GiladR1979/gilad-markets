@@ -41,6 +41,18 @@ def fixture(directory, *, phase="redeemed", status=None, damage=False):
                 proxy_wallet=WALLET, outcome="Up")
 
 
+def test_only_preorder_equity_on_a_wallet_matched_fill_is_eligible(tmp_path):
+    row = fixture(tmp_path)
+    with closing(sqlite3.connect(tmp_path / "state/live.sqlite3")) as db, db:
+        trade = json.loads(db.execute("SELECT body FROM positions").fetchone()[0])
+        trade["equity"] = 250000000
+        db.execute("UPDATE changes SET body=?", (json.dumps(dict(trade, phase="sending")),))
+        db.execute("INSERT INTO changes(start,body) VALUES(1200,?)", (json.dumps(trade),))
+        db.execute("UPDATE positions SET body=?", (json.dumps(trade),))
+    assert at120_entries(tmp_path, WALLET, [row], now=NOW).equity_points == [(1382, 250000000)]
+    assert not at120_entries(tmp_path, WALLET, [], now=NOW).equity_points
+
+
 def test_truncated_summary_matches_exact_shares_and_never_duplicates_result(tmp_path):
     row = fixture(tmp_path)
     data = at120_entries(tmp_path, WALLET, [row], now=NOW)

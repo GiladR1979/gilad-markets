@@ -21,6 +21,7 @@ class BtcEntries:
     since: int
     live: bool
     sizes: collections.Counter
+    equity_points: list
 
 
 def release_name(directory):
@@ -76,11 +77,15 @@ def at120_entries(directory, wallet, rows, *, now):
             raise ValueError("BTC ledger binding mismatch")
         entries = db.execute("SELECT start, cid, body FROM positions ORDER BY start").fetchall()
         latest = dict(db.execute("SELECT start, body FROM changes ORDER BY id"))
+        intents = dict(db.execute(
+            "SELECT start, body FROM changes WHERE json_extract(body,'$.phase')='sending' ORDER BY id"
+        ))
     if not entries or len(entries) != len(latest):
         raise ValueError("BTC journal incomplete")
 
     public = {(r["condition_id"], str(r["token_id"])): r for r in rows}
     sizes = collections.Counter()
+    equity_points = []
     for start, cid, body in entries:
         item = json.loads(body)
         if latest.get(start) != body or item["start"] != start or item["cid"] != cid:
@@ -113,4 +118,12 @@ def at120_entries(directory, wallet, rows, *, now):
             )
         ):
             sizes[key] = int(atoms)
-    return BtcEntries(entries[0][0], _live(directory, now), sizes)
+            # The intent captures shared wallet equity before submission.
+            # Bind it to the matching entry boundary, never the later payout.
+            if start in intents:
+                intent = json.loads(intents[start])
+                equity = intent.get("equity")
+                if (type(equity) is int and equity > 0 and equity == item.get("equity")
+                        and all(intent.get(k) == item[k] for k in ("start", "cid", "side", "tokens"))):
+                    equity_points.append((int(leg["first_entry_at"]), equity))
+    return BtcEntries(entries[0][0], _live(directory, now), sizes, equity_points)

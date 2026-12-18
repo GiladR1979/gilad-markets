@@ -145,6 +145,27 @@ def test_redemption_and_confirmed_payout_use_first_evidence_of_settlement(
     assert h["segments"][0][-1][0] < expected - h["opened"]
 
 
+def test_late_redemption_reconciles_cash_without_extending_exposure():
+    fills = [trade(100, "BUY", "10", "5.00008"), redeem(330, "10", "10")]
+    h = reconstruct(
+        [position(pnl="5", close=200)], fills, lambda *_: [],
+        settlement=Settlement(200, {"a": Decimal(1)}), final_units=50000,
+    )
+    assert h["economicClose"] == 200
+    assert h["verifiedPnl"] == 49999
+
+
+def test_redeeming_dust_after_provider_clock_does_not_extend_exposure():
+    events = [
+        trade(100, "BUY", "10", "5"), trade(150, "SELL", "9.995", "6"),
+        redeem(400, ".005", ".005"),
+    ]
+    h = reconstruct([position(pnl="1.005", close=300)], events, lambda *_: [])
+    assert h["economicClose"] == 150
+    assert h["closeReason"] == "dust"
+    assert h["verifiedPnl"] == 10050
+
+
 def test_official_stamp_cannot_end_another_material_entry():
     fills = [
         trade(100, "BUY", "2", "1"),

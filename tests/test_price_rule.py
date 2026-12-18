@@ -81,6 +81,20 @@ def test_unfilled_opposite_and_dust_do_not_create_hedge_or_false_loss():
     assert not data["provisional"] and data["deals"][0]["dust"]
 
 
+@pytest.mark.parametrize("booked", [True, False])
+def test_paid_entry_fee_counted_once_on_crash_open_and_settlement(booked):
+    row = leg("yes", "10", "0.5", "0", "5.05", "-0.05" if booked else "0")
+    row.update(entry_cost_usdc=Decimal("5"), entry_fees_usdc=Decimal("0.05"))
+    assert snapshot(row)["provisional"][0]["pnl"] == -50500
+    settled = snapshot(row, settlement=Settlement(250, {"yes": Decimal(0)}))
+    assert settled["deals"][0]["pnl"] == -50500
+    assert settled["deals"][0]["positions"][0]["pnl"] == -50500
+    positions = []
+    build([dict(row, current_price=Decimal("0.5"))], "test", 90, {}, {}, 300,
+          open_positions=positions)
+    assert positions[0].get("realizedPnl", 0) + positions[0]["unrealizedPnl"] == -500
+
+
 def test_recovery_and_settlement_replace_the_provisional_classification():
     crash = leg("yes", "10", ".5", ".005", "5")
     assert len(snapshot(crash)["provisional"]) == 1

@@ -14,13 +14,13 @@ from pathlib import Path
 
 if __package__:
     from .at120_entries import BTC_TAG, at120_entries, release_name
-    from .deal_history import get_json
+    from .deal_history import get_json, remaining_basis
     from .oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from .settlement import lookup
     from .tennis_entries import tennis_entries
 else:
     from at120_entries import BTC_TAG, at120_entries, release_name
-    from deal_history import get_json
+    from deal_history import get_json, remaining_basis
     from oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from settlement import lookup
     from tennis_entries import tennis_entries
@@ -343,7 +343,7 @@ def price_rule_loss(legs):
         paired = min(number(r["current_size"]) for r in held)
     net = sum(number(r["realized_pnl"]) for r in legs) + paired
     for r in held:
-        net -= number(r["total_cost_usdc"])
+        net -= remaining_basis(r)
         excess = number(r["current_size"]) - paired
         if excess:
             if (
@@ -449,9 +449,7 @@ def _position_summary(
                 if payout is not None:
                     item["payout"] = round(float(payout), 4)
                     if row["status"] != "CLOSED" and number(row["current_size"]) > 0:
-                        leg_pnl += number(row["current_size"]) * payout - number(
-                            row["total_cost_usdc"]
-                        )
+                        leg_pnl += number(row["current_size"]) * payout - remaining_basis(row)
             item["pnl"] = int(round(leg_pnl * PNL_SCALE))
         if (
             include_mark
@@ -545,7 +543,7 @@ def build(
                     if valued_legs:
                         unrealized = sum(
                             number(r["current_size"]) * number(r["current_price"])
-                            - number(r["total_cost_usdc"])
+                            - remaining_basis(r)
                             for r in valued_legs
                         )
                         open_entry["unrealizedPnl"] = int(round(unrealized * PNL_SCALE))
@@ -564,7 +562,7 @@ def build(
             # CLOSED legs already include their final result, even if a residual token still exists.
             additional = sum(
                 number(r["current_size"]) * settlement.payouts[r["token_id"]]
-                - number(r["total_cost_usdc"])
+                - remaining_basis(r)
                 for r in legs
                 if r["status"] != "CLOSED" and number(r["current_size"]) > 0
             )
@@ -765,12 +763,20 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
     )
     populate(history_jobs, wallet, cache, activity=activity)
     result["deals"].sort(key=lambda r: (-r["closed"], r["market"], r["pnl"]))
+    # Once BTC trading starts, a flat OddsBot book is no longer a flat
+    # wallet. Its internal daily summaries exclude the other worker's P&L.
+    observations = [
+        point for point in (oddsbot.equity_points if oddsbot else ())
+        if btc is None or point[0] < btc.since
+    ]
+    if btc:
+        observations.extend(btc.equity_points)
     attach_opening_equity(
         ledger,
         wallet,
         result["deals"],
         cache.parent / "verified-opening-equity-v1.json",
-        extra_observations=oddsbot.equity_points if oddsbot is not None else None,
+        extra_observations=observations,
     )
     # Only publish transfers that could affect a selectable closed-deal period.
     beginnings = [

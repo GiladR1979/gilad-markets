@@ -32,6 +32,8 @@
     let activePoint = 0;
 
     const unitScale = () => botData.unit;
+    const contribution = (amount, signed = true) =>
+      formatContribution(amount, unitScale(), signed);
 
     function setContribution(id, units) {
       const el = byId(id);
@@ -273,7 +275,7 @@
 
       renderOutcomes(windowDeals);
       renderApyCardLocal(
-        dealApy.calculate(windowDeals, botData.externalFlows ?? []),
+        dealApy.calculate(windowDeals, botData.externalFlows),
         (botData.openPositions ?? []).length,
       );
 
@@ -747,7 +749,7 @@
         const response = await fetch(cfg.file, { cache: "no-cache" });
         if (!response.ok) throw new Error(String(response.status));
         const next = await response.json();
-        if (next.version !== 2 || next.metric !== "percentOfStartingEquity" || next.unit !== 1000)
+        if (next.version !== 2 || next.metric !== "percentOfStartingEquity" || ![1000, 100000].includes(next.unit))
           throw new Error("Incompatible snapshot");
         botData = next;
       } catch {

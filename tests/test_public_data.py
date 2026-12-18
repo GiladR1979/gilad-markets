@@ -66,7 +66,7 @@ def test_scale_invariance_including_history_crash_flows_and_open_legs():
     assert "shares" not in row["positions"][0]
     assert row["history"]["segments"][0][-1][1] == row["crashPnl"]
     assert row["pnl"] < 0 and doc["provisional"][0]["pnl"] < 0
-    assert doc["externalFlows"][0]["amount"] == 31500
+    assert doc["externalFlows"][0]["amount"] == 31.5 * doc["unit"]
     with pytest.raises(ValueError):
         public_snapshot(doc)
 

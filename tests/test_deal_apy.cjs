@@ -37,6 +37,17 @@ test("uses one opening bankroll for the cohort and the actual close dates", () =
   assert.equal(calculate([gain, loss]).percent, 10);
 });
 
+test("overlapping bot periods use one wallet, one transfer and one elapsed year", () => {
+  const early = { ...deal(10000, 900, start, start + 0.8 * year), releaseTag: "OddsBot" };
+  const late = { ...deal(20700, 2200, start + 0.6 * year), releaseTag: "BTC90" };
+  // 10000 grows by 21%, the mid-year deposit grows by 10%.
+  const result = withFunding([late, early], [{ at: start + year / 2, amount: 10000 }]);
+  assert.equal(result.equity, 10000);
+  assert.equal(result.flowCount, 1);
+  assert.equal(result.days, 365);
+  assert.ok(Math.abs(result.percent - 21) < 1e-10);
+});
+
 test("a later redemption leaves the economic close and funding cutoff intact", () => {
   const loss = {
     ...deal(10000, -1000),

@@ -13,7 +13,7 @@ async function readDealSnapshot(url) {
   if (
     next.version !== 2 ||
     next.metric !== "percentOfStartingEquity" ||
-    next.unit !== 1000 ||
+    ![1000, 100000].includes(next.unit) ||
     typeof next.tag !== "string" ||
     typeof next.commit !== "string" ||
     !Array.isArray(next.deals) ||

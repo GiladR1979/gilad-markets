@@ -82,6 +82,7 @@ function formatApyDisplay(estimate) {
   if (!estimate) return "—";
   if (
     estimate.lossExceedsCapital ||
+    estimate.text === "≈−100%" ||
     estimate.percent == null ||
     !Number.isFinite(estimate.percent)
   ) {

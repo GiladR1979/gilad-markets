@@ -87,8 +87,12 @@ for (const slot of document.querySelectorAll("[data-icon]")) {
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const signClass = (n) => (n > 0 ? "pos" : n < 0 ? "neg" : "");
 function contribution(units, signed = true) {
-  const value = Math.abs(units) / 1000;
+  return formatContribution(units, data.unit, signed);
+}
+function formatContribution(units, unit, signed = true) {
+  const value = Math.abs(units) / unit;
   const sign = units < 0 ? "−" : signed && units > 0 ? "+" : "";
+  if (value > 0 && value < 0.001) return sign + "<0.001%";
   return sign + value.toLocaleString("en-US", {
     maximumFractionDigits: value < 1 ? 3 : 2,
   }) + "%";
@@ -174,10 +178,16 @@ function normalizedEras() {
   items.sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
   for (let i = 0; i < items.length; i++) {
     const current = items[i];
-    if (current.since == null || current.live) continue;
+    if (current.since == null || current.live || current.openMarkets) continue;
+    // Independent workers may keep trading after another tag starts.
+    const lastClose = Math.max(current.since, ...current.deals.map(endpointTime));
+    if (current.tag === "OddsBot" || current.tag === "BTC90") {
+      current.until = lastClose;
+      continue;
+    }
     for (let j = i + 1; j < items.length; j++) {
       if (items[j].since != null && items[j].since > current.since) {
-        current.until = items[j].since;
+        current.until = Math.max(items[j].since, lastClose);
         break;
       }
     }
@@ -187,15 +197,6 @@ function normalizedEras() {
 
 function eraByTag(tag) {
   return eras.find((e) => e.tag === tag) ?? null;
-}
-
-function eraAtTimestamp(t) {
-  let match = null;
-  for (const era of eras) {
-    if (scope.mode === "tags" && !scope.isSelected(era.tag)) continue;
-    if (era.since != null && era.since <= t) match = era;
-  }
-  return match;
 }
 
 function openMarketLabel(count) {
@@ -899,20 +900,7 @@ function draw() {
     return;
   }
 
-  const tagsByTime = new Map();
-  for (const deal of contributing) {
-    const t = endpointTime(deal);
-    if (deal.releaseTag && !tagsByTime.has(t)) tagsByTime.set(t, deal.releaseTag);
-    if (deal.crashAt != null && !tagsByTime.has(deal.crashAt) && deal.releaseTag)
-      tagsByTime.set(deal.crashAt, deal.releaseTag);
-  }
-  const points = [
-    { t: start, v: 0, tag: eraAtTimestamp(start)?.tag ?? null },
-    ...bookings.map((p) => ({
-      ...p,
-      tag: tagsByTime.get(p.t) ?? eraAtTimestamp(p.t)?.tag ?? null,
-    })),
-  ];
+  const points = [{ t: start, v: 0 }, ...bookings];
   const values = points.map((p) => p.v / data.unit);
   const min = Math.min(0, ...values),
     max = Math.max(0, ...values);

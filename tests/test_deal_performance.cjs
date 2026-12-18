@@ -55,6 +55,20 @@ test("presets replace tag selections and keep untagged verified deals", () => {
   assert.deepEqual(scope.toggle("all"), []);
 });
 
+test("simultaneous workers contribute once per actual booking, including crashes", () => {
+  const rows = [
+    { releaseTag: "OddsBot", crashAt: 1, crashPnl: -8, closed: 3, pnl: -8 },
+    { releaseTag: "BTC90", closed: 1, pnl: 10 },
+    { releaseTag: "BTC90", closed: 3, pnl: 3 },
+    { closed: 4, pnl: 5 },
+  ];
+  assert.deepEqual(series(rows, 1, 4).points, [
+    { t: 1, v: 2, tag: "BTC90 + OddsBot" },
+    { t: 3, v: 5, tag: "BTC90" },
+    { t: 4, v: 10 },
+  ]);
+});
+
 test("a measured crash and the final adjustment count as one deal", () => {
   const loss = { crashAt: 2, crashPnl: -75954, closed: 4, pnl: -76635 };
   const gain = { closed: 3, pnl: 2500 };

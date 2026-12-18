@@ -140,6 +140,25 @@ def money_units(value):
     return round(value * UNIT)
 
 
+def remaining_basis(row):
+    """Exclude entry fees already charged to realized P&L on a held leg."""
+    total = Decimal(str(row["total_cost_usdc"]))
+    if not total.is_finite():
+        raise ValueError("Non-finite position cost")
+    if row.get("entry_cost_usdc") is None or not row.get("entry_fees_usdc"):
+        return total
+    principal = Decimal(str(row["entry_cost_usdc"]))
+    fee = Decimal(str(row["entry_fees_usdc"]))
+    realized = Decimal(str(row["realized_pnl"]))
+    if fee <= 0 or abs(principal + fee - total) > 2 * QUANTUM:
+        return total
+    # Some legacy fills have no fee booked in realized P&L. Keep the full
+    # cost for those. Partial exits can have realized proceeds as well.
+    if row["current_size"] == row["total_size"]:
+        return principal if realized < 0 and abs(realized + fee) <= 2 * QUANTUM else total
+    return principal if realized else total
+
+
 class Inventory(NamedTuple):
     at: int
     base: Decimal  # cash flows plus the redemption value of each filled complementary pair
@@ -292,12 +311,18 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
         close = max(close, settlement.closed)
     elif marked_at is not None:
         close = marked_at
-    if (
-        stake <= 0
-        or intervals[0][0] != min(r["first_entry_at"] for r in legs)
-        or intervals[-1][0] > close
-    ):
+    if stake <= 0 or intervals[0].at != min(r["first_entry_at"] for r in legs):
         return
+    if intervals[-1].at > close:
+        # A later redemption can book dust or a confirmed settlement. Never
+        # extend this exception to a new fill or to a still-open position.
+        late = [e for e in events if e["timestamp"] > close]
+        if marked_at is not None or any(e["type"] != "REDEEM" for e in late):
+            return
+        if not settlement and (
+            exit_at is None or exit_at > close or any(e["size"] >= DUST for e in late)
+        ):
+            return
     if any(
         abs(purchased[r["token_id"]] - r["total_size"]) > QUANTUM
         or abs(balances[r["token_id"]] - r["current_size"]) > QUANTUM
@@ -305,6 +330,7 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
     ):
         return
     rounding = len(legs) * QUANTUM + Decimal("0.000001") * len(events)
+    verified_pnl = None
     if settlement:
         redemption = sum(
             size * settlement.payouts[token] for token, size in balances.items()
@@ -314,9 +340,10 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
             > rounding + len(legs) * QUANTUM
         ):
             return
+        verified_pnl = money_units(cash + redemption)
     elif marked_at is not None:
         remaining_cost = sum(
-            r["total_cost_usdc"]
+            remaining_basis(r)
             for r in legs
             if r["status"] != "CLOSED" and r["current_size"] > 0
         )
@@ -326,6 +353,8 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
         tolerance = sum(r["current_size"] for r in legs) + rounding
         if abs(cash - sum(r["realized_pnl"] for r in legs)) > tolerance:
             return
+        if not any(balances.values()):
+            verified_pnl = money_units(cash)
     reason = None
     if marked_at is None:
         if (
@@ -348,7 +377,7 @@ def evidence(legs, events, settlement=None, final_units=None, marked_at=None):
         ):
             return
         intervals.append(Inventory(close, cash, tokens[0], Decimal(0), {}, {}, {}))
-    return intervals, float(stake), reason
+    return intervals, float(stake), reason, verified_pnl
 
 
 def first_crash(intervals, tape, settlement):
@@ -447,7 +476,11 @@ def reconstruct(
     verified = evidence(legs, events, settlement, final_units, marked_at)
     if not verified:
         return out
-    intervals, stake, reason = verified
+    intervals, stake, reason, verified_pnl = verified
+    if verified_pnl is not None:
+        loss = verified_pnl < 0
+        out["mood"] = "losing" if loss else "unrated"
+        out["verifiedPnl"] = verified_pnl
     if reason:
         end = intervals[-1].at
         out["economicClose"] = end
@@ -610,6 +643,12 @@ def populate(jobs, wallet, cache, *, activity=None):
             marked_at=marked_at,
         )
         history = deal["history"]
+        # Activity records have finer precision than position totals. Only
+        # substitute once inventory, timestamps and proceeds all reconcile.
+        if "verifiedPnl" in history:
+            deal["pnl"] = history.pop("verifiedPnl")
+            if len(deal.get("positions", [])) == 1:
+                deal["positions"][0]["pnl"] = deal["pnl"]
         if "economicClose" in history:
             deal["closed"] = history.pop("economicClose")
             deal["closeReason"] = history.pop("closeReason")
@@ -617,7 +656,10 @@ def populate(jobs, wallet, cache, *, activity=None):
                 deal["settled"] = True
             else:
                 deal.pop("settled", None)
-            booked = max(r["last_event_at"] for r in legs)
+            booked = max(
+                max(r["last_event_at"] for r in legs),
+                max(e["timestamp"] for e in activity[legs[0]["condition_id"]]),
+            )
             if booked > deal["closed"]:
                 deal["bookedAt"] = booked
 
