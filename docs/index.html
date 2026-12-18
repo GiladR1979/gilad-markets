@@ -10,14 +10,15 @@
     />
     <title>האם הגלעד מליונר? · Gilad Markets</title>
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="dashboard.css?v=v8-btc90" />
+    <link rel="stylesheet" href="dashboard.css?v=multi-tag" />
     <script src="comments.js?v=v7-pretty-numbers" defer></script>
     <script src="deal-cards.js?v=relative-2" defer></script>
     <script src="deal-performance.js" defer></script>
+    <script src="deal-scope.js?v=multi-tag" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
     <script src="apy-card.js?v=relative-2" defer></script>
     <script src="deal-snapshot.js?v=relative-2" defer></script>
-    <script src="dashboard.js?v=relative-2" defer></script>
+    <script src="dashboard.js?v=multi-tag" defer></script>
     <script src="crypto-bot.js?v=relative-2" defer></script>
   </head>
   <body>
@@ -73,7 +74,7 @@
         </article>
         <article class="stat" id="countCard">
           <div class="stat-top">
-            <span>Deals counted</span
+            <span id="countHeading">Deals counted</span
             ><span class="glyph" data-icon="book"></span>
           </div>
           <div class="big" id="count">—</div>
@@ -83,13 +84,13 @@
       </section>
       <div class="section-bar" id="performance">
         <h2>Performance</h2>
-        <div id="versionMeta" class="version-meta" hidden></div>
+        <div id="versionMeta" class="version-meta" role="status" hidden></div>
       </div>
       <div
         id="scopeBar"
         class="scope-bar"
         role="group"
-        aria-label="Filter by bot version"
+        aria-label="Filter by one or more bot tags"
       ></div>
       <section
         class="charts"
@@ -100,7 +101,7 @@
             <div>
               <h3>Cumulative profit</h3>
               <p id="chartSubtitle">
-                Click a bot tag on the chart to filter · Drag zoomed ranges to pan
+                Select tags to combine results. Select again to remove.
               </p>
             </div>
             <div class="ranges" role="group" aria-label="Chart date range">
@@ -123,7 +124,7 @@
           </div>
           <div class="chart-wrap" id="plotWrap">
             <svg
-              role="img"
+              role="group"
               tabindex="0"
               id="plot"
               aria-label="Cumulative reported profit, percentage of starting equity."
@@ -901,11 +902,12 @@
         ShimonTennis include their untagged follow-up commits. OddsBot tracks
         Crypto odds v2, which currently opens ETH positions. BTC90 tracks
         verified five-minute Bitcoin trades held to settlement. Both workers
-        can run at the same time. Select either to see its own results. Each entry
+        can run at the same time. Each entry
         keeps the tag of the bot version that opened it, even if it closes
-        later. Click any version tag on the cumulative chart or pill bar to
-        isolate it, and drag zoomed timeframes (1D–30D) or the timeline scrubber
-        to pan across history.
+        later. Select one or more tags above the chart or on the chart itself.
+        Each matching deal counts once. Select a tag again to remove it, or
+        choose Entire account to clear all tags. Drag a zoomed chart (1D–30D)
+        or the timeline scrubber to pan across history.
       </p>
       <p id="methodNotes">Reading the tagged release…</p>
       <h3>What do the deal charts show?</h3>

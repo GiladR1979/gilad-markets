@@ -42,8 +42,10 @@ account P&L remains the source for each result. Reclassifying a trade never
 adds a second result.
 
 Use `?tag=BTC90#performance` for the BTC90 view or
-`?tag=OddsBot#performance` for Crypto odds. Both may be live at once. The
-summary follows the selected bot. Each commit reference identifies the last
+`?tag=BTC90&tag=OddsBot#performance` for both bots together. Toggle tags
+on the chart or above it to combine their results. Each deal counts once.
+The URL retains the selection across reloads. Entire account clears it and
+All bots selects every ledger-matched deal. Each commit reference identifies the last
 change within that worker's directory in the publisher's checkout. The BTC
 filter also shows the most recent reachable `BTC90-vX.Y.Z` release. The BTC
 live badge requires a recent active heartbeat without a halt or entry block.

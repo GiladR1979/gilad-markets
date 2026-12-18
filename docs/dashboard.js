@@ -27,7 +27,7 @@ const pageSize = 10;
 let data,
   results = [],
   eras = [],
-  activeScope = "all",
+  scope,
   days = 0,
   windowEnd = null,
   page = 0,
@@ -192,30 +192,18 @@ function eraByTag(tag) {
 function eraAtTimestamp(t) {
   let match = null;
   for (const era of eras) {
+    if (scope.mode === "tags" && !scope.isSelected(era.tag)) continue;
     if (era.since != null && era.since <= t) match = era;
   }
   return match;
 }
 
-function activeOpenMarkets() {
-  if (activeScope === "all" || activeScope === "verified") return 0;
-  return eraByTag(activeScope)?.openMarkets ?? 0;
-}
-
-function openMarketLabel(tag) {
-  const count = eraByTag(tag)?.openMarkets ?? 0;
+function openMarketLabel(count) {
   return count ? ` · ${count} open market${count === 1 ? "" : "s"}` : "";
 }
 
-function scopeDisplayName(scopeValue = activeScope) {
-  if (scopeValue === "all") return "Entire account";
-  if (scopeValue === "verified") return "All bots";
-  return eraByTag(scopeValue)?.label ?? scopeValue;
-}
-
 function featuredEra() {
-  const selected = eraByTag(activeScope);
-  if (selected) return selected;
+  if (scope.mode !== "all") return scope.selected.length === 1 ? scope.selected[0] : null;
   return (
     [...eras].reverse().find((e) => e.live) ??
     eraByTag(data.tag) ??
@@ -226,9 +214,8 @@ function featuredEra() {
 
 function updateSummary() {
   const featured = featuredEra();
-  const featuredDeals = featured
-    ? featured.deals
-    : results.filter((r) => r.method);
+  const filtered = scope.mode !== "all";
+  const featuredDeals = filtered ? scoped : featured?.deals ?? results.filter((r) => r.method);
   const marked = data.provisional ?? [];
   byId("ruleSummary").textContent = marked.length
     ? "Includes " + contribution(sum(marked)) + " in provisional losses"
@@ -244,9 +231,10 @@ function updateSummary() {
   const heading = byId("latestHeading");
   const badge = byId("liveBadge");
   const latestCard = byId("latestCard");
-  heading.textContent = featured?.live
-    ? "Live bot P&L"
-    : eraByTag(activeScope) ? "Selected bot P&L" : "Latest bot P&L";
+  heading.textContent = scope.mode === "verified" ? "All bots P&L"
+    : scope.selected.length > 1 ? "Combined P&L"
+    : featured?.live ? "Live bot P&L"
+    : filtered ? "Selected bot P&L" : "Latest bot P&L";
   badge.hidden = !featured?.live;
   latestCard.classList.toggle("interactive", Boolean(featured));
   if (featured) {
@@ -254,15 +242,16 @@ function updateSummary() {
     latestCard.setAttribute("role", "button");
     latestCard.setAttribute(
       "aria-label",
-      `${heading.textContent}: ${featured.label}. Click to focus this bot version.`,
+      `${heading.textContent}, ${featured.label}. ${filtered ? "Show entire account" : "Filter by this tag"}.`,
     );
   } else {
     latestCard.removeAttribute("tabindex");
     latestCard.removeAttribute("role");
+    latestCard.removeAttribute("aria-label");
   }
 
   const isPendingPrimary =
-    (!featured || featured.tag === data.tag) && data.methodSince === null;
+    (featured ? featured.tag === data.tag : !filtered) && data.methodSince === null;
   if (isPendingPrimary) {
     const latestEl = byId("latest");
     latestEl.textContent = "Pending";
@@ -275,22 +264,25 @@ function updateSummary() {
       featuredTotal > 0 ? "pos" : featuredTotal < 0 ? "neg" : "flat";
   }
 
-  const label = featured ? featured.label : data.tag;
+  const label = scope.selected.length > 2 ? `${scope.selected.length} tags`
+    : filtered ? scope.name : featured?.label ?? data.tag;
   const family = featured?.family ? ` · ${featured.family}` : "";
   byId("methodName").textContent = label + family;
   byId("methodCount").textContent =
     featuredDeals.length +
     (featuredDeals.length === 1 ? " deal" : " deals") +
-    openMarketLabel(featured?.tag ?? data.tag);
+    openMarketLabel(filtered ? scope.openMarkets : featured?.openMarkets);
 
-  byId("count").textContent = results.length.toLocaleString("en-US");
+  byId("countHeading").textContent = filtered ? "Selected deals" : "Deals counted";
+  byId("count").textContent = scoped.length.toLocaleString("en-US");
   const countBar = byId("countBar");
   if (countBar) {
     countBar.replaceChildren();
-    if (results.length) {
-      const wCount = results.filter((r) => r.pnl > 0).length;
-      const lCount = results.filter((r) => r.pnl < 0).length;
-      const fCount = results.length - wCount - lCount;
+    countBar.removeAttribute("title");
+    if (scoped.length) {
+      const wCount = scoped.filter((r) => r.pnl > 0).length;
+      const lCount = scoped.filter((r) => r.pnl < 0).length;
+      const fCount = scoped.length - wCount - lCount;
       countBar.title = `${wCount} profitable · ${lCount} loss-making · ${fCount} break-even`;
       for (const [cls, n] of [
         ["win", wCount],
@@ -304,12 +296,13 @@ function updateSummary() {
       }
     }
   }
-  if (data.deals.length) {
-    const earliest = Math.min(...data.deals.map((d) => d.closed));
+  const closed = scoped.filter((r) => r.closed != null);
+  if (closed.length) {
+    const earliest = Math.min(...closed.map((d) => d.closed));
     byId("firstClose").textContent =
       "First close · " + localCloseTime.format(earliest * 1000);
   } else {
-    byId("firstClose").textContent = "Includes dust and settled holdings";
+    byId("firstClose").textContent = "No closed deals yet";
   }
   byId("updated").textContent =
     "Snapshot · " +
@@ -343,7 +336,6 @@ function renderScopeBar() {
     btn.type = "button";
     btn.className = "scope-chip";
     btn.dataset.scope = value;
-    btn.setAttribute("aria-pressed", String(activeScope === value));
     if (color) btn.style.setProperty("--era-color", color);
     if (color) {
       const dot = span("span", "chip-dot", "");
@@ -353,11 +345,7 @@ function renderScopeBar() {
     btn.append(span("span", "", label));
     if (live) btn.append(span("span", "live-tag", "LIVE"));
     if (countText) btn.append(span("span", "chip-count", countText));
-    btn.addEventListener("click", () => {
-      const target =
-        activeScope === value && value !== "all" ? "all" : value;
-      setScope(target, { autoFrame: true });
-    });
+    btn.addEventListener("click", () => toggleScope(value));
     btn.addEventListener("pointerenter", () => {
       if (color) highlightEra(value);
     });
@@ -395,20 +383,22 @@ function renderScopeBar() {
 
 function updateVersionMeta() {
   const el = byId("versionMeta");
-  if (activeScope === "all") {
-    el.hidden = true;
+  if (scope.mode === "all") {
+    el.textContent = "Choose one or more tags";
+    el.hidden = false;
     return;
   }
-  if (activeScope === "verified") {
+  if (scope.mode === "verified") {
     el.textContent = "Ledger-matched across all bot versions";
     el.hidden = false;
     return;
   }
-  const era = eraByTag(activeScope);
-  if (!era) {
-    el.hidden = true;
+  if (scope.selected.length > 1) {
+    el.textContent = `${scope.selected.length} tags · ${scoped.length} deals · ${contribution(sum(scoped))}${openMarketLabel(scope.openMarkets)}`;
+    el.hidden = false;
     return;
   }
+  const [era] = scope.selected;
   el.replaceChildren();
   if (era.live) {
     const dot = span("span", "live-dot", "");
@@ -434,14 +424,8 @@ function getTimelineBounds() {
   for (const r of pool) {
     if (r.history?.opened) times.push(r.history.opened);
   }
-  for (const era of eras) {
-    if (
-      era.since != null &&
-      (activeScope === "all" ||
-        activeScope === "verified" ||
-        era.tag === activeScope)
-    )
-      times.push(era.since);
+  for (const era of scope.mode === "tags" ? scope.selected : eras) {
+    if (era.since != null) times.push(era.since);
   }
   const minTs = times.length ? Math.min(...times) : maxTs - 7 * day;
   return { minTs: Math.min(minTs, maxTs - day), maxTs };
@@ -655,7 +639,7 @@ function layoutAndDrawEraTags(plot, visibleEras, { start, end, left, right, top,
     if (era.since == null) continue;
     const x1 = clamp(x(Math.max(start, era.since)), left, right);
     const x2 = clamp(x(Math.min(end, era.until ?? end)), left, right);
-    const selected = activeScope === era.tag;
+    const selected = scope.isSelected(era.tag);
     const hovered = hoveredEra === era.tag;
     const stateCls = (selected ? " active" : "") + (hovered ? " hovered" : "");
     if (x2 > x1) {
@@ -716,7 +700,7 @@ function layoutAndDrawEraTags(plot, visibleEras, { start, end, left, right, top,
         laneG,
       );
       candidates.push({ era, anchorX: px, continuation: false });
-    } else if (days > 0 && era.since < start && (!era.until || era.until > start)) {
+    } else if ((days > 0 || selected) && era.since < start && (!era.until || era.until > start)) {
       candidates.push({ era, anchorX: left, continuation: true });
     }
   }
@@ -730,25 +714,37 @@ function layoutAndDrawEraTags(plot, visibleEras, { start, end, left, right, top,
   const pillH = 20;
   const pillY = 3;
   const minGap = 4;
+  // Keep selected tags first when the phone layout cannot fit every label.
   const placed = [];
-  let rightCursor = right;
-  for (let i = candidates.length - 1; i >= 0; i--) {
-    const c = candidates[i];
+  let room = avail;
+  const priority = (c) => Number(scope.isSelected(c.era.tag));
+  candidates.reverse().sort((a, b) => priority(b) - priority(a));
+  for (const c of candidates) {
     const baseText = compact ? compactTagName(c.era.label) : c.era.label;
     const text = (c.continuation ? "← " : "") + baseText;
     const extraDot = c.era.live ? 10 : 0;
     const pw = Math.ceil(text.length * 6.3 + 16 + extraDot);
-    const idealLeft = c.continuation ? left : c.anchorX - pw / 2;
-    const px = Math.min(idealLeft, rightCursor - pw);
-    const clampedX = Math.max(left, px);
-    if (clampedX + pw > rightCursor + 0.5) continue;
-    placed.push({ ...c, text, pw, px: clampedX });
-    rightCursor = clampedX - minGap;
+    if (pw > room) continue;
+    placed.push({ ...c, text, pw });
+    room -= pw + minGap;
   }
 
-  for (const item of placed.reverse()) {
+  // Reserve space on both sides for releases that started close together.
+  placed.sort((a, b) => a.anchorX - b.anchorX);
+  let cursor = left;
+  for (const item of placed) {
+    item.px = Math.max(cursor, item.anchorX - item.pw / 2);
+    cursor = item.px + item.pw + minGap;
+  }
+  cursor = right;
+  for (let i = placed.length - 1; i >= 0; i--) {
+    const item = placed[i];
+    item.px = Math.min(item.px, cursor - item.pw);
+    cursor = item.px - minGap;
+  }
+  for (const item of placed) {
     const { era, anchorX, px, pw, text } = item;
-    const selected = activeScope === era.tag;
+    const selected = scope.isSelected(era.tag);
     const hovered = hoveredEra === era.tag;
     const stateCls = (selected ? " active" : "") + (hovered ? " hovered" : "");
     const cx = px + pw / 2;
@@ -775,7 +771,7 @@ function layoutAndDrawEraTags(plot, visibleEras, { start, end, left, right, top,
         tabindex: "0",
         role: "button",
         "aria-pressed": String(selected),
-        "aria-label": `${era.label}${era.live ? " (Live)" : ""}. Click to filter by this bot version.`,
+        "aria-label": `${era.label}${era.live ? " (Live)" : ""}`,
       },
       laneG,
     );
@@ -831,14 +827,18 @@ function layoutAndDrawEraTags(plot, visibleEras, { start, end, left, right, top,
       e.stopPropagation();
       highlightEra(null);
       byId("tip").hidden = true;
-      setScope(activeScope === era.tag ? "all" : era.tag, { autoFrame: true });
+      toggleScope(era.tag);
     });
     g.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
       highlightEra(null);
       byId("tip").hidden = true;
-      setScope(activeScope === era.tag ? "all" : era.tag, { autoFrame: true });
+      toggleScope(era.tag);
+      const selector = `[data-era="${CSS.escape(era.tag)}"].era-pill`;
+      const target = plot.querySelector(selector) ??
+        byId("scopeBar").querySelector(`[data-scope="${CSS.escape(era.tag)}"]`);
+      target?.focus({ preventScroll: true });
     });
   }
 }
@@ -858,7 +858,7 @@ function draw() {
   const start = days
     ? win.start
     : bookings.length
-      ? bookings[0].t - 1
+      ? Math.min(bookings[0].t - 1, ...scope.selected.map((era) => era.since ?? Infinity))
       : win.end - day;
   const end = win.end;
   renderOutcomes(contributing, win);
@@ -883,13 +883,11 @@ function draw() {
 
   const visibleEras = eras.filter((era) => {
     if (era.since == null) return false;
-    if (activeScope !== "all" && activeScope !== "verified" && era.tag !== activeScope)
-      return false;
     return era.since <= end && (era.until == null || era.until >= start);
   });
 
   if (!bookings.length) {
-    const openCount = activeOpenMarkets();
+    const openCount = scope.openMarkets;
     svg(
       "text",
       { x: w / 2, y: h / 2, "text-anchor": "middle", class: "empty-chart" },
@@ -1322,7 +1320,7 @@ function renderList() {
   if (!items.length) {
     const resultVal = byId("result").value;
     const searchVal = byId("search").value;
-    const openCount = activeOpenMarkets();
+    const openCount = scope.openMarkets;
     let msg;
     if (resultVal === "provisional") {
       msg = "No open positions meet the 99% loss rule in this view.";
@@ -1361,11 +1359,7 @@ function renderOpenPositions() {
   const rowsEl = byId("openRows");
   if (!panel || !rowsEl) return;
   const allOpen = data?.openPositions ?? [];
-  const items = allOpen.filter((item) => {
-    if (activeScope === "all") return true;
-    if (activeScope === "verified") return item.verified;
-    return item.releaseTag === activeScope;
-  });
+  const items = allOpen.filter(scope.matches);
   panel.hidden = !items.length;
   rowsEl.replaceChildren();
   if (!items.length) return;
@@ -1379,7 +1373,7 @@ function renderOpenPositions() {
       hasUnrealized = true;
     }
   }
-  const subParts = [scopeDisplayName(activeScope), "Active positions"];
+  const subParts = [scope.name, "Active positions"];
   if (totalRealized) subParts.push(`${contribution(totalRealized)} realized on open markets`);
   if (hasUnrealized) subParts.push(`${contribution(totalUnrealized)} open`);
   byId("openSubtitle").textContent = subParts.join(" · ");
@@ -1431,34 +1425,29 @@ function updateApy() {
     : visible;
   const openCount =
     byId("result").value === "all" && !byId("search").value && win.isLatest
-      ? activeOpenMarkets()
+      ? scope.openMarkets
       : 0;
   renderApyCard(dealApy.calculate(rows, data.externalFlows), openCount);
 }
 
-function syncUrlTag(scopeValue) {
+function syncUrlTags() {
   try {
     const url = new URL(location.href);
-    if (scopeValue === "all") url.searchParams.delete("tag");
-    else url.searchParams.set("tag", scopeValue);
-    history.replaceState(null, "", url);
+    url.searchParams.delete("tag");
+    for (const tag of scope.values) url.searchParams.append("tag", tag);
+    if (url.href !== location.href) history.replaceState(history.state, "", url);
   } catch {}
 }
 
-function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
+function toggleScope(value) {
+  setScope(scope.toggle(value), { autoFrame: true });
+}
+
+function setScope(values, { preservePage = false, autoFrame = false } = {}) {
   if (!data) return;
-  if (
-    nextScope !== "all" &&
-    nextScope !== "verified" &&
-    !eraByTag(nextScope)
-  )
-    nextScope = "all";
-  activeScope = nextScope;
+  scope = dealScope(eras, values);
+  scoped = results.filter(scope.matches);
   updateSummary();
-  if (activeScope === "all") scoped = results;
-  else if (activeScope === "verified")
-    scoped = results.filter((r) => r.verified);
-  else scoped = results.filter((r) => r.releaseTag === activeScope);
 
   if (autoFrame && days > 0) {
     const win = getWindow();
@@ -1469,7 +1458,7 @@ function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
     if (!hasDealInWindow) {
       const latestTs = scoped.length
         ? Math.max(...scoped.map(endpointTime))
-        : eraByTag(activeScope)?.since ?? win.maxEnd;
+        : Math.max(...scope.selected.map((era) => era.since ?? win.maxEnd), win.minEnd);
       const targetEnd = clamp(
         latestTs + win.span * 0.12,
         win.minEnd,
@@ -1480,30 +1469,22 @@ function setScope(nextScope, { preservePage = false, autoFrame = false } = {}) {
   }
 
   for (const chip of byId("scopeBar").querySelectorAll(".scope-chip")) {
-    const selected = chip.dataset.scope === activeScope;
-    chip.setAttribute("aria-pressed", String(selected));
-    const strip = chip.parentElement;
-    if (selected && strip.classList.contains("scope-workers")) {
-      const left = chip.offsetLeft - strip.scrollLeft;
-      if (left < 0 || left + chip.offsetWidth > strip.clientWidth) {
-        strip.scrollLeft = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
-      }
-    }
+    chip.setAttribute("aria-pressed", String(scope.isSelected(chip.dataset.scope)));
   }
   updateVersionMeta();
   byId("ledgerDesc").textContent =
-    `${scopeDisplayName(activeScope)} · ${scoped.length} counted${openMarketLabel(activeScope)} · Newest first · Your local time`;
-  syncUrlTag(activeScope);
+    `${scope.name} · ${scoped.length} counted${openMarketLabel(scope.openMarkets)} · Newest first · Your local time`;
+  syncUrlTags();
   draw();
   renderOpenPositions();
   filterList(preservePage === true);
 }
 
 byId("latestCard").addEventListener("click", () => {
+  if (!data) return;
   const featured = featuredEra();
   if (!featured) return;
-  const next = activeScope === featured.tag ? "all" : featured.tag;
-  setScope(next, { autoFrame: true });
+  toggleScope(featured.tag);
   byId("performance").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 byId("latestCard").addEventListener("keydown", (e) => {
@@ -1565,12 +1546,10 @@ async function loadSnapshot() {
       eras = normalizedEras();
       if (wasLatest) windowEnd = null;
       renderScopeBar();
-      let initialScope = activeScope;
-      if (firstLoad) {
-        const tag = new URLSearchParams(location.search).get("tag");
-        if (tag === "verified" || eraByTag(tag)) initialScope = tag;
-      }
-      setScope(initialScope, { preservePage: !firstLoad });
+      const values = firstLoad
+        ? new URLSearchParams(location.search).getAll("tag")
+        : scope.values;
+      setScope(values, { preservePage: !firstLoad });
     }
     notice(
       Date.now() / 1000 - data.checked > 8 * 3600

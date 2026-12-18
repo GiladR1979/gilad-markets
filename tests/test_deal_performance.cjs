@@ -3,6 +3,57 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const series = require("../docs/deal-performance.js");
+const dealScope = require("../docs/deal-scope.js");
+
+const eras = [
+  { tag: "A", label: "First", openMarkets: 2 },
+  { tag: "B", label: "Second", openMarkets: 1 },
+  { tag: "C", label: "Third", openMarkets: 3 },
+];
+
+test("tags toggle independently and the last removal resets to the account", () => {
+  let scope = dealScope(eras, []);
+  for (const value of ["A", "C", "B", "C"]) {
+    scope = dealScope(eras, scope.toggle(value));
+  }
+  assert.deepEqual(scope.values, ["A", "B"]);
+  assert.equal(scope.name, "First + Second");
+  assert.equal(scope.openMarkets, 3);
+  assert.ok(scope.isSelected("A") && scope.isSelected("B"));
+  assert.ok(!scope.isSelected("all") && !scope.isSelected("C"));
+  scope = dealScope(eras, scope.toggle("B"));
+  assert.deepEqual(scope.values, ["A"]);
+  scope = dealScope(eras, scope.toggle("A"));
+  assert.ok(scope.isSelected("all") && scope.matches({}));
+});
+
+test("shared links and refreshed snapshots drop duplicates and unavailable tags", () => {
+  const tags = new URLSearchParams("tag=A&tag=B&tag=missing&tag=A").getAll("tag");
+  const scope = dealScope(eras, tags);
+  assert.deepEqual(scope.values, ["A", "B"]);
+  const rows = [
+    { releaseTag: "A", closed: 3, pnl: 10 },
+    { releaseTag: "C", closed: 2, pnl: 99 },
+    { releaseTag: "B", markedAt: 1, pnl: -4 },
+    { closed: 2, pnl: 20 },
+  ];
+  const combined = series(rows.filter(scope.matches), 0, 3);
+  assert.equal(combined.total, 6);
+  assert.deepEqual(combined.contributing, [rows[0], rows[2]]);
+  assert.deepEqual(dealScope(eras.slice(1), scope.values).values, ["B"]);
+  assert.equal(dealScope([], scope.values).mode, "all");
+});
+
+test("presets replace tag selections and keep untagged verified deals", () => {
+  const scope = dealScope(eras, ["A", "B"]);
+  const bots = dealScope(eras, scope.toggle("verified"));
+  assert.deepEqual(bots.values, ["verified"]);
+  assert.ok(bots.matches({ verified: true }));
+  assert.ok(!bots.matches({}));
+  assert.deepEqual(bots.toggle("C"), ["C"]);
+  assert.deepEqual(bots.toggle("verified"), []);
+  assert.deepEqual(scope.toggle("all"), []);
+});
 
 test("a measured crash and the final adjustment count as one deal", () => {
   const loss = { crashAt: 2, crashPnl: -75954, closed: 4, pnl: -76635 };
