@@ -194,6 +194,12 @@ function renderApyCard(estimate, openMarkets = 0) {
       apyDuration(days) +
       " · " +
       deals;
+    const leadDays = (estimate.firstOpened - estimate.equityAt) / 86400;
+    if (leadDays >= 1) {
+      sample.textContent +=
+        ". The opening balance was observed " + apyDuration(leadDays) +
+        " before the first entry. APY includes that time.";
+    }
   }
   const inputs = byId("apy-inputs");
   inputs.hidden = estimate.start == null && estimate.pnl == null;
@@ -210,6 +216,16 @@ function renderApyCard(estimate, openMarkets = 0) {
       time.dateTime = instant.toISOString();
       time.textContent = localCloseTime.format(instant);
       time.title = preciseCloseTime.format(instant);
+    }
+    const entryRow = byId("apy-entry-row");
+    entryRow.hidden = estimate.firstOpened == null || estimate.equityAt == null ||
+      estimate.firstOpened === estimate.equityAt;
+    if (!entryRow.hidden) {
+      const instant = new Date(estimate.firstOpened * 1000);
+      const entry = byId("apy-entry");
+      entry.dateTime = instant.toISOString();
+      entry.textContent = localCloseTime.format(instant);
+      entry.title = preciseCloseTime.format(instant);
     }
     byId("apy-pnl").textContent =
       estimate.pnl == null ? "Unavailable" : contribution(estimate.pnl);
