@@ -41,6 +41,7 @@ let inspection = null,
   wheelApyTimer = null;
 
 const fixedEraColors = {
+  BTC90_2of3: "#0369a1",
   BTC90: "#b34012",
   OddsBot: "#0f766e",
   ShimonTennis: "#4f46e5",
@@ -128,6 +129,7 @@ function eraColor(tag, index = 0) {
 }
 
 function compactTagName(tag) {
+  if (tag === "BTC90_2of3") return "BTC 2/3";
   if (tag === "BTC90") return "BTC";
   const m = /^Successful(\d+)$/.exec(tag);
   if (m) return "S" + m[1];
@@ -181,7 +183,7 @@ function normalizedEras() {
     if (current.since == null || current.live || current.openMarkets) continue;
     // Independent workers may keep trading after another tag starts.
     const lastClose = Math.max(current.since, ...current.deals.map(endpointTime));
-    if (current.tag === "OddsBot" || current.tag === "BTC90") {
+    if (["OddsBot", "BTC90", "BTC90_2of3"].includes(current.tag)) {
       current.until = lastClose;
       continue;
     }

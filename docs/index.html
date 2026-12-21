@@ -18,7 +18,7 @@
     <script src="deal-apy.js?v=money-weighted" defer></script>
     <script src="apy-card.js?v=wallet-observation" defer></script>
     <script src="deal-snapshot.js?v=shared-wallet" defer></script>
-    <script src="dashboard.js?v=shared-wallet" defer></script>
+    <script src="dashboard.js?v=btc-two-of-three" defer></script>
     <script src="crypto-bot.js?v=shared-wallet" defer></script>
   </head>
   <body>
@@ -232,7 +232,7 @@
                 </div>
               </dl>
               <p>
-                BTC90 and OddsBot share one wallet. When you combine tags,
+                Both BTC strategies and OddsBot share one wallet. When you combine tags,
                 we use one opening balance and count each deposit, withdrawal
                 and completed deal once. Overlapping days count once too.
               </p>
@@ -909,9 +909,11 @@
         markets whose purchases reconcile to the bots’ execution ledgers across
         all versions. Numbered tags (Successful4 through Successful8) and
         ShimonTennis include their untagged follow-up commits. OddsBot tracks
-        Crypto odds v2, which currently opens ETH positions. BTC90 tracks
-        verified five-minute Bitcoin trades held to settlement. Both workers
-        can run at the same time. Each entry
+        Crypto odds v2, which currently opens ETH positions. BTC90 and
+        BTC90_2of3 track five-minute Bitcoin trades held to settlement.
+        BTC90_2of3 skips trades when at least two of three warnings apply.
+        Its position target scales with wallet equity, subject to risk limits.
+        Select both BTC tags to see their combined history. Each entry
         keeps the tag of the bot version that opened it, even if it closes
         later. Select one or more tags above the chart or on the chart itself.
         Each matching deal counts once. Select a tag again to remove it, or

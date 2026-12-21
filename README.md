@@ -41,13 +41,21 @@ four decimal places. The exact fill stays in the private ledger. The public
 account P&L remains the source for each result. Reclassifying a trade never
 adds a second result.
 
-Use `?tag=BTC90#performance` for the BTC90 view or
-`?tag=BTC90&tag=OddsBot#performance` for both bots together. Toggle tags
+Use `?tag=BTC90_2of3#performance` for the two-of-three entry filter with a
+compounding target based on wallet equity and capped by risk and liquidity
+limits. The host matches the strategy recorded on the original
+order intent and position. Legacy trades stay in `BTC90` across settlement
+and restarts. An unrecognized or conflicting strategy remains outside both
+tag totals. The live badge follows the active worker's configuration.
+Only the release name and sizing label are public, with no signal readings.
+
+Use `?tag=BTC90&tag=BTC90_2of3#performance` for the combined BTC view or
+add `&tag=OddsBot` before the fragment to include ETH. Toggle tags
 on the chart or above it to combine their results. Each deal counts once.
 The URL retains the selection across reloads. Entire account clears it and
 All bots selects every ledger-matched deal. Each commit reference identifies the last
-change within that worker's directory in the publisher's checkout. The BTC
-filter also shows the most recent reachable `BTC90-vX.Y.Z` release. The BTC
+change within that worker's directory in the publisher's checkout. The legacy
+BTC filter also shows the most recent reachable `BTC90-vX.Y.Z` release. The BTC
 live badge requires a recent active heartbeat without a halt or entry block.
 
 ### Moderating comments

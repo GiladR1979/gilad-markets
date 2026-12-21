@@ -13,6 +13,7 @@ from pathlib import Path
 
 
 BTC_TAG = "BTC90"
+TWO_TAG = "BTC90_2of3"
 STRATEGY = "BTC-90-120-hold"
 
 
@@ -22,6 +23,9 @@ class BtcEntries:
     live: bool
     sizes: collections.Counter
     equity_points: list
+    tag: str
+    two_since: int | None
+    purchases: dict
 
 
 def release_name(directory):
@@ -39,23 +43,41 @@ def release_name(directory):
     return label if proc.returncode == 0 and re.fullmatch(r"BTC90-v\d+\.\d+\.\d+", label) else ""
 
 
-def _live(directory, now):
-    if any((directory / flag).exists() for flag in ("STOP", "PAUSE")):
-        return False
+def _tag(record):
+    """Export only known configurations, never copy arbitrary worker fields."""
+    if (record.get("entry_strategy") == TWO_TAG
+            and record.get("sizing_strategy") == "FULL_WALLET_TARGET"):
+        return TWO_TAG
+    if "entry_strategy" not in record and "sizing_strategy" not in record:
+        return BTC_TAG
+    return None
+
+
+def _status(directory, now):
     try:
         status = json.loads((directory / "state/live.json").read_bytes())
-        return (
+        if not isinstance(status, dict):
+            return None, False, None
+        tag = _tag(status)
+        identified = (
             status["strategy"] == STRATEGY
             and status["live"] is True
+            and tag is not None
+            and 0 < status["launched"] <= status["now"] <= (now + 5) * 1000
+        )
+        if not identified:
+            return None, False, None
+        live = (
+            not any((directory / flag).exists() for flag in ("STOP", "PAUSE"))
             and status["blocked"] is False
             and status["halted"] is False
             and status["phase"] in {"waiting", "observing", "subscribing", "window_complete"}
             and not status["error"]
-            and 0 < status["launched"] <= status["now"]
             and -5 <= now - status["now"] / 1000 <= 180
         )
+        return tag, live, int(status["launched"] // 1000)
     except (OSError, ValueError, KeyError, TypeError):
-        return False
+        return None, False, None
 
 
 def at120_entries(directory, wallet, rows, *, now):
@@ -86,10 +108,27 @@ def at120_entries(directory, wallet, rows, *, now):
     public = {(r["condition_id"], str(r["token_id"])): r for r in rows}
     sizes = collections.Counter()
     equity_points = []
+    purchases = {BTC_TAG: collections.Counter(), TWO_TAG: collections.Counter()}
+    active, live, launched = _status(directory, now)
+    two_since = launched if active == TWO_TAG else None
+    last_tag = BTC_TAG
     for start, cid, body in entries:
         item = json.loads(body)
         if latest.get(start) != body or item["start"] != start or item["cid"] != cid:
             raise ValueError("BTC journal mismatch")
+        # A position belongs to the strategy that sent its buy, including
+        # across restarts or a rollback. Never infer historical tags from HEAD.
+        intent = json.loads(intents[start]) if start in intents else {}
+        same_order = bool(intent) and all(
+            intent.get(k) == item.get(k) for k in ("start", "cid", "side", "tokens")
+        )
+        tag = _tag(item)
+        if tag != _tag(intent) or (tag == TWO_TAG and not same_order):
+            tag = None
+        if tag == TWO_TAG:
+            two_since = min(two_since or start, start)
+        if same_order and tag:
+            last_tag = tag
         phase = item["phase"]
         if phase not in {"holding", "redeeming", "redeemed", "loss"} and not (
             phase == "review" and item.get("reason") == "unverified_redemption"
@@ -118,12 +157,13 @@ def at120_entries(directory, wallet, rows, *, now):
             )
         ):
             sizes[key] = int(atoms)
+            if tag:
+                purchases[tag][key] = int(atoms)
             # The intent captures shared wallet equity before submission.
             # Bind it to the matching entry boundary, never the later payout.
-            if start in intents:
-                intent = json.loads(intents[start])
+            if same_order:
                 equity = intent.get("equity")
-                if (type(equity) is int and equity > 0 and equity == item.get("equity")
-                        and all(intent.get(k) == item[k] for k in ("start", "cid", "side", "tokens"))):
+                if type(equity) is int and equity > 0 and equity == item.get("equity"):
                     equity_points.append((int(leg["first_entry_at"]), equity))
-    return BtcEntries(entries[0][0], _live(directory, now), sizes, equity_points)
+    return BtcEntries(entries[0][0], live, sizes, equity_points, active or last_tag,
+                      two_since, purchases)
