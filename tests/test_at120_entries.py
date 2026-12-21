@@ -174,19 +174,22 @@ def test_unverified_strategy_cannot_claim_a_live_badge(tmp_path):
     assert not at120_entries(tmp_path, WALLET, [row], now=NOW).live
 
 
-def test_public_snapshot_keeps_btc_periods_disjoint(tmp_path, monkeypatch):
+def dashboard_snapshot(tmp_path, monkeypatch, *, empty=False, **worker):
     from collections import Counter
+    from types import SimpleNamespace
     from tools import snapshot as snap
     from tools.public_data import public_snapshot
 
-    row = stamped_fill(tmp_path)
+    row = fixture(tmp_path) if empty else stamped_fill(tmp_path)
     state = tmp_path / "state"
     status = json.loads((state / "live.json").read_bytes())
-    (state / "live.json").write_text(json.dumps(dict(status, **CONFIG)))
+    status.update(CONFIG)
+    status.update(worker)
+    (state / "live.json").write_text(json.dumps(status))
     with closing(sqlite3.connect(state / "live.sqlite3")) as db, db:
         trade = json.loads(db.execute("SELECT body FROM positions").fetchone()[0])
         for key in CONFIG:
-            del trade[key]
+            trade.pop(key, None)
         prior = json.dumps(dict(trade, start=600, cid="prior", tokens=["33", "44"]))
         db.execute("INSERT INTO positions VALUES(600,'prior',?)", (prior,))
         db.execute("INSERT INTO changes(start,body) VALUES(600,?)", (prior,))
@@ -195,6 +198,11 @@ def test_public_snapshot_keeps_btc_periods_disjoint(tmp_path, monkeypatch):
 
     (tmp_path / ".local").mkdir()
     (tmp_path / ".local/at120-source.txt").write_text(str(tmp_path))
+    if empty:
+        (tmp_path / ".local/oddsbot-source.txt").write_text(str(tmp_path))
+        eth = SimpleNamespace(live=True, since=550, family="ETH", commit="c" * 40,
+                              equity_points=[], sizes=Counter(), purchases={"OddsBot": Counter()})
+        monkeypatch.setattr(snap, "oddsbot_entries", lambda *a, **kw: eth)
     monkeypatch.setattr(snap, "__file__", str(tmp_path / "tools/snapshot.py"))
     monkeypatch.setattr(snap.time, "time", lambda: NOW)
     monkeypatch.setattr(snap, "release_tags", lambda *a: [("Successful8", "a" * 40)])
@@ -212,12 +220,36 @@ def test_public_snapshot_keeps_btc_periods_disjoint(tmp_path, monkeypatch):
             deal["history"] = {"openingEquity": {"at": 500, "value": 1000000}}
 
     monkeypatch.setattr("tools.deal_history.populate", populate)
-    result = public_snapshot(snap.snapshot(None, "fixture", "gh"))
+    return public_snapshot(snap.snapshot(None, "fixture", "gh"))
+
+
+def test_public_snapshot_keeps_btc_periods_disjoint(tmp_path, monkeypatch):
+    result = dashboard_snapshot(tmp_path, monkeypatch)
     assert result["tag"] == NEW
     assert [d["releaseTag"] for d in result["deals"]] == [NEW, BTC_TAG]
     current, legacy = result["releaseScopes"]
-    assert current["tag"] == NEW and current["since"] == 900 and current["live"]
+    assert current["tag"] == NEW and current["since"] == 1200 and current["live"]
+    assert result["methodSince"] == 1200
     assert current["family"] == "5-minute BTC · Compounding"
     assert legacy["tag"] == BTC_TAG and not legacy["live"]
     for private in (WALLET, "FULL_WALLET_TARGET", "private-order", "entry_strategy", "shares"):
         assert private not in json.dumps(result)
+
+
+@pytest.mark.parametrize("error", [None, "private-review"])
+def test_new_untraded_worker_under_review_has_scope_without_live_badge(tmp_path, monkeypatch, error):
+    doc = dashboard_snapshot(tmp_path, monkeypatch, empty=True, launched=1567000,
+                             review_required=True, error=error)
+    scopes = {item["tag"]: item for item in doc["releaseScopes"]}
+    assert doc["tag"] == "OddsBot" and scopes["OddsBot"]["live"]
+    assert not scopes[NEW]["live"] and scopes[NEW]["openMarkets"] == 0
+    assert scopes[NEW]["since"] is None
+    assert [d["releaseTag"] for d in doc["deals"]] == [BTC_TAG, BTC_TAG]
+    assert "private-review" not in json.dumps(doc)
+
+
+@pytest.mark.parametrize("worker", [dict(now=(NOW - 181) * 1000), dict(live=False),
+                                    dict(sizing_strategy="unknown"), dict(phase="stopped")])
+def test_inactive_untraded_worker_has_no_new_scope(tmp_path, monkeypatch, worker):
+    doc = dashboard_snapshot(tmp_path, monkeypatch, empty=True, **worker)
+    assert NEW not in {item["tag"] for item in doc["releaseScopes"]}

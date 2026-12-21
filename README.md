@@ -46,7 +46,9 @@ compounding target based on wallet equity and capped by risk and liquidity
 limits. The host matches the strategy recorded on the original
 order intent and position. Legacy trades stay in `BTC90` across settlement
 and restarts. An unrecognized or conflicting strategy remains outside both
-tag totals. The live badge follows the active worker's configuration.
+tag totals. A fresh worker heartbeat can add the selector before the first
+trade. A worker reporting an error or requiring review has no live badge. The new
+strategy's public start date comes from its first matched market.
 Only the release name and sizing label are public, with no signal readings.
 
 Use `?tag=BTC90&tag=BTC90_2of3#performance` for the combined BTC view or

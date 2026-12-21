@@ -254,7 +254,8 @@ function updateSummary() {
   }
 
   const isPendingPrimary =
-    (featured ? featured.tag === data.tag : !filtered) && data.methodSince === null;
+    (featured ? featured.tag === data.tag : !filtered) && data.methodSince === null &&
+    data.tag !== "BTC90_2of3";
   if (isPendingPrimary) {
     const latestEl = byId("latest");
     latestEl.textContent = "Pending";
@@ -317,6 +318,10 @@ function updateSummary() {
     byId("methodNotes").textContent = live.map((era) =>
       `${era.label}${era.commit ? " (" + era.commit.slice(0, 7) + ")" : ""} is live.`
     ).join(" ");
+    return;
+  }
+  if (data.tag === "BTC90_2of3" && data.methodSince === null) {
+    byId("methodNotes").textContent = "BTC90_2of3 has no matched purchases yet.";
     return;
   }
   byId("methodNotes").textContent =

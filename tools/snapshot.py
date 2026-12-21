@@ -712,7 +712,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             since, family = periods[name]
             version_meta[name] = {
                 "release": release_name(btc_dir) if name == BTC_TAG else "",
-                "since": since,
+                "since": btc.first_two_market if name == TWO_TAG else since,
                 "family": family,
                 "live": btc.live and name == btc.tag,
                 "commit": source_commit(btc_dir) if name == btc.tag else "",
@@ -818,6 +818,9 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
             for name, meta in version_meta.items()
             if name == tag
             or meta["live"]
+            # The strategy selector can precede the first confirmed purchase.
+            # Keep its badge off when the worker reports a problem.
+            or (name == TWO_TAG and btc is not None and btc.two_detected)
             or open_by_tag[name] > 0
             or deal_counts[name] > 0
         ),
@@ -828,6 +831,8 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
     return {
         **result,
         "tag": tag,
+        # The public date comes from matched markets, never process startup.
+        "methodSince": version_meta[tag]["since"],
         "commit": commit or "",
         "tagActive": start is not None,
         "openPositions": open_positions,

@@ -26,6 +26,8 @@ class BtcEntries:
     tag: str
     two_since: int | None
     purchases: dict
+    two_detected: bool
+    first_two_market: int | None
 
 
 def release_name(directory):
@@ -64,16 +66,17 @@ def _status(directory, now):
             and status["live"] is True
             and tag is not None
             and 0 < status["launched"] <= status["now"] <= (now + 5) * 1000
+            and now - status["now"] / 1000 <= 180
+            and status["phase"] in {"waiting", "observing", "subscribing", "window_complete"}
+            and not any((directory / flag).exists() for flag in ("STOP", "PAUSE"))
         )
         if not identified:
             return None, False, None
         live = (
-            not any((directory / flag).exists() for flag in ("STOP", "PAUSE"))
-            and status["blocked"] is False
+            status["blocked"] is False
             and status["halted"] is False
-            and status["phase"] in {"waiting", "observing", "subscribing", "window_complete"}
+            and status.get("review_required", False) is False
             and not status["error"]
-            and -5 <= now - status["now"] / 1000 <= 180
         )
         return tag, live, int(status["launched"] // 1000)
     except (OSError, ValueError, KeyError, TypeError):
@@ -111,6 +114,7 @@ def at120_entries(directory, wallet, rows, *, now):
     purchases = {BTC_TAG: collections.Counter(), TWO_TAG: collections.Counter()}
     active, live, launched = _status(directory, now)
     two_since = launched if active == TWO_TAG else None
+    first_two_market = None
     last_tag = BTC_TAG
     for start, cid, body in entries:
         item = json.loads(body)
@@ -159,6 +163,8 @@ def at120_entries(directory, wallet, rows, *, now):
             sizes[key] = int(atoms)
             if tag:
                 purchases[tag][key] = int(atoms)
+            if tag == TWO_TAG and first_two_market is None:
+                first_two_market = start
             # The intent captures shared wallet equity before submission.
             # Bind it to the matching entry boundary, never the later payout.
             if same_order:
@@ -166,4 +172,4 @@ def at120_entries(directory, wallet, rows, *, now):
                 if type(equity) is int and equity > 0 and equity == item.get("equity"):
                     equity_points.append((int(leg["first_entry_at"]), equity))
     return BtcEntries(entries[0][0], live, sizes, equity_points, active or last_tag,
-                      two_since, purchases)
+                      two_since, purchases, active == TWO_TAG, first_two_market)
