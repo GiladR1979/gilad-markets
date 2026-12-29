@@ -96,12 +96,14 @@
       }
 
       const badge = byId(`${p}LiveBadge`);
-      if (badge) badge.hidden = !botData.live;
+      const stale = isStale(botData.checked);
+      if (badge) badge.hidden = !botData.live || stale;
       const statusParts = [botData.bot ?? cfg.defaultBot, cfg.chainLabel];
       if (open.length) statusParts.push(`${open.length} open`);
       statusParts.push(
         "Updated " + dateAt(botData.checked, { dateStyle: "medium", timeStyle: "short" }) + " UTC",
       );
+      if (stale) statusParts.push("Refresh delayed");
       byId(`${p}StatusMeta`).textContent = statusParts.join(" · ");
     }
 
@@ -751,8 +753,13 @@
         const next = await response.json();
         if (next.version !== 2 || next.metric !== "percentOfStartingEquity" || ![1000, 100000].includes(next.unit))
           throw new Error("Incompatible snapshot");
+        if (botData && next.checked <= botData.checked) {
+          updateSummary();
+          return;
+        }
         botData = next;
       } catch {
+        if (botData) return;
         byId(`${p}StatusMeta`).textContent = `${cfg.chainLabel} snapshot pending`;
         byId(`${p}EquitySub`).textContent = `Waiting for first ${sym} snapshot publish`;
         byId(`${p}OpenMeta`).textContent = "Standby";
@@ -762,10 +769,16 @@
       updateSummary();
       drawChart();
       renderOpenPositions();
-      filterDeals(false);
+      filterDeals(true);
     }
 
     load();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) load();
+    });
+    setInterval(() => {
+      if (!document.hidden) load();
+    }, 5 * 60 * 1000);
   }
 
   mountCryptoBot({

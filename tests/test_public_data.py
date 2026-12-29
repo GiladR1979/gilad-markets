@@ -131,3 +131,28 @@ def test_raw_upload_rejected_before_github_access(monkeypatch):
     monkeypatch.setattr(publish, "github", lambda *a, **kw: pytest.fail("network write"))
     with pytest.raises(ValueError, match="Refusing"):
         publish.publish_json("gh", "docs/deals.json", None, example(), "refresh")
+
+
+def test_only_a_missing_file_may_be_created(tmp_path, monkeypatch):
+    (tmp_path / ".local").mkdir()
+    (tmp_path / ".local" / "wallet.txt").write_text("w")
+    monkeypatch.setattr(publish, "__file__", str(tmp_path / "tools" / "publish.py"))
+    written = []
+    monkeypatch.setattr(publish, "publish_json", lambda *args: written.append(args[2]))
+    monkeypatch.setattr(publish, "public_snapshot", lambda doc: doc)
+
+    def refresh(error):
+        def github(*args, **kwargs):
+            raise error
+
+        monkeypatch.setattr(publish, "github", github)
+        publish._refresh_chain_snapshot(
+            "gh", label="x", wallet_filename="wallet.txt", docs_filename="x.json",
+            builder=lambda wallet, live: {"live": live}, message="m", live=True,
+        )
+
+    with pytest.raises(RuntimeError):
+        refresh(RuntimeError("GitHub is down"))
+    assert not written
+    refresh(publish.NotPublished("new"))
+    assert written == [None]

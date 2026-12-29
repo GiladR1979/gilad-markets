@@ -41,6 +41,8 @@ let inspection = null,
   wheelApyTimer = null;
 
 const fixedEraColors = {
+  Temperatures: "#a21caf",
+  HourlyCrypto: "#0891b2",
   BTC90_2of3: "#0369a1",
   BTC90: "#b34012",
   OddsBot: "#0f766e",
@@ -51,6 +53,12 @@ const fixedEraColors = {
   Successful5: "#c2410c",
   Successful4: "#4d7c0f",
 };
+// These workers trade side by side. A newer tag does not end their period.
+const independentTags = [
+  "OddsBot", "BTC90", "BTC90_2of3", "Temperatures", "HourlyCrypto",
+];
+const staleAfter = 8 * 3600;
+const isStale = (checked) => Date.now() / 1000 - checked > staleAfter;
 const fallbackEraColors = ["#0369a1", "#be123c", "#0f766e", "#6d28d9"];
 
 const iconPaths = {
@@ -131,6 +139,8 @@ function eraColor(tag, index = 0) {
 function compactTagName(tag) {
   if (tag === "BTC90_2of3") return "BTC 2/3";
   if (tag === "BTC90") return "BTC";
+  if (tag === "Temperatures") return "Temp";
+  if (tag === "Hourly crypto") return "Hourly";
   const m = /^Successful(\d+)$/.exec(tag);
   if (m) return "S" + m[1];
   if (tag === "ShimonTennis") return "Tennis";
@@ -168,7 +178,7 @@ function normalizedEras() {
       family: entry.family ?? "",
       since,
       until: null,
-      live: Boolean(entry.live),
+      live: Boolean(entry.live) && !isStale(data.checked),
       commit: entry.commit ?? "",
       release: entry.release ?? "",
       openMarkets: entry.openMarkets ?? 0,
@@ -183,7 +193,7 @@ function normalizedEras() {
     if (current.since == null || current.live || current.openMarkets) continue;
     // Independent workers may keep trading after another tag starts.
     const lastClose = Math.max(current.since, ...current.deals.map(endpointTime));
-    if (["OddsBot", "BTC90", "BTC90_2of3"].includes(current.tag)) {
+    if (independentTags.includes(current.tag)) {
       current.until = lastClose;
       continue;
     }
@@ -201,6 +211,10 @@ function eraByTag(tag) {
   return eras.find((e) => e.tag === tag) ?? null;
 }
 
+function tagLabel(tag) {
+  return eraByTag(tag)?.label ?? tag;
+}
+
 function openMarketLabel(count) {
   return count ? ` · ${count} open market${count === 1 ? "" : "s"}` : "";
 }
@@ -208,7 +222,7 @@ function openMarketLabel(count) {
 function featuredEra() {
   if (scope.mode !== "all") return scope.selected.length === 1 ? scope.selected[0] : null;
   return (
-    [...eras].reverse().find((e) => e.live) ??
+    [...eras].reverse().find((e) => e.live && e.since != null) ??
     eraByTag(data.tag) ??
     eras[eras.length - 1] ??
     null
@@ -254,8 +268,7 @@ function updateSummary() {
   }
 
   const isPendingPrimary =
-    (featured ? featured.tag === data.tag : !filtered) && data.methodSince === null &&
-    data.tag !== "BTC90_2of3";
+    (featured ? featured.tag === data.tag : !filtered) && data.methodSince === null;
   if (isPendingPrimary) {
     const latestEl = byId("latest");
     latestEl.textContent = "Pending";
@@ -269,7 +282,7 @@ function updateSummary() {
   }
 
   const label = scope.selected.length > 2 ? `${scope.selected.length} tags`
-    : filtered ? scope.name : featured?.label ?? data.tag;
+    : filtered ? scope.name : featured?.label ?? tagLabel(data.tag);
   const family = featured?.family ? ` · ${featured.family}` : "";
   byId("methodName").textContent = label + family;
   byId("methodCount").textContent =
@@ -312,6 +325,7 @@ function updateSummary() {
     "Snapshot · " +
     dateAt(data.checked, { dateStyle: "medium", timeStyle: "short" }) +
     " UTC";
+  const primary = tagLabel(data.tag);
   const commitTag = data.commit ? ` (${data.commit.slice(0, 7)})` : "";
   const live = eras.filter((era) => era.live);
   if (live.length > 1) {
@@ -320,16 +334,10 @@ function updateSummary() {
     ).join(" ");
     return;
   }
-  if (data.tag === "BTC90_2of3" && data.methodSince === null) {
-    byId("methodNotes").textContent = "BTC90_2of3 has no matched purchases yet.";
-    return;
-  }
   byId("methodNotes").textContent =
     data.methodSince === null
-      ? data.tag +
-        commitTag +
-        " is waiting for its first deployment. Trades stay in the preceding period until that deployment."
-      : data.tag +
+      ? primary + commitTag + " has no matched purchases yet."
+      : primary +
         commitTag +
         " began on " +
         dateAt(data.methodSince, { dateStyle: "medium", timeStyle: "short" }) +
@@ -1120,7 +1128,7 @@ function inspect(index) {
   hair.setAttribute("x2", px);
   ball.setAttribute("cx", px);
   ball.setAttribute("cy", py);
-  const tagSuffix = p.tag ? " · " + p.tag : "";
+  const tagSuffix = p.tags ? " · " + p.tags.map(tagLabel).join(" + ") : "";
   tip.style.left = "0px";
   tip.textContent =
     localCloseTime.format(p.t * 1000) + " · " + contribution(p.v) + tagSuffix;
@@ -1440,7 +1448,7 @@ function toggleScope(value) {
 
 function setScope(values, { preservePage = false, autoFrame = false } = {}) {
   if (!data) return;
-  scope = dealScope(eras, values);
+  scope = dealScope(eras, values, data.openPositions);
   scoped = results.filter(scope.matches);
   updateSummary();
 
@@ -1547,7 +1555,7 @@ async function loadSnapshot() {
       setScope(values, { preservePage: !firstLoad });
     }
     notice(
-      Date.now() / 1000 - data.checked > 8 * 3600
+      isStale(data.checked)
         ? "The publisher’s last snapshot is over eight hours old. The figures below are from the time shown in the footer."
         : "",
     );

@@ -11,6 +11,12 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+if __package__:
+    from .worker_records import exported_at, exported_text
+else:
+    from worker_records import exported_at, exported_text
+
+
 ODDSBOT_TAG = "OddsBot"
 SHARE_SCALE = 1_000_000
 ATOMS_SCALE = 1_000_000
@@ -86,6 +92,9 @@ def _verify_wallet(directory, wallet, started):
 
 def source_commit(directory):
     """Use the worker's own last source change in the shared checkout."""
+    recorded = exported_text(directory, "COMMIT")
+    if recorded is not None:
+        return recorded if re.fullmatch(r"[0-9a-f]{40}", recorded) else ""
     try:
         proc = subprocess.run(
             ["git", "-C", str(directory), "log", "-1", "--format=%H", "--", "."],
@@ -115,18 +124,19 @@ def oddsbot_entries(directory, wallet, rows, *, now=None):
     family = "Crypto odds"
     live = False
     status_path = directory / "logs" / "status.json"
+    seen = exported_at(directory, clock)
     if status_path.is_file():
         status = json.loads(status_path.read_text(encoding="utf-8"))
         if status.get("fair_model") == "seasonal_iv":
             family = "Crypto odds v2"
         updated_at = status.get("updated_il")
-        if updated_at:
+        if updated_at and seen is not None:
             updated_ts = _parse_iso(updated_at)
             live = (
                 status.get("mode") == "live"
                 and status.get("paper_only") is False
                 and status.get("disarmed") is False
-                and (clock - updated_ts) <= 30 * 60
+                and (seen - updated_ts) <= 30 * 60
             )
 
     summary_path = directory / "logs" / "daily_summary.csv"

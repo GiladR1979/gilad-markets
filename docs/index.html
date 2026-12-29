@@ -10,16 +10,16 @@
     />
     <title>האם הגלעד מליונר? · Gilad Markets</title>
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="dashboard.css?v=multi-tag" />
+    <link rel="stylesheet" href="dashboard.css?v=new-methods" />
     <script src="comments.js?v=v7-pretty-numbers" defer></script>
-    <script src="deal-cards.js?v=relative-2" defer></script>
-    <script src="deal-performance.js?v=shared-wallet" defer></script>
-    <script src="deal-scope.js?v=multi-tag" defer></script>
+    <script src="deal-cards.js?v=new-methods" defer></script>
+    <script src="deal-performance.js?v=new-methods" defer></script>
+    <script src="deal-scope.js?v=new-methods" defer></script>
     <script src="deal-apy.js?v=money-weighted" defer></script>
     <script src="apy-card.js?v=wallet-observation" defer></script>
     <script src="deal-snapshot.js?v=shared-wallet" defer></script>
-    <script src="dashboard.js?v=btc-two-of-three-start" defer></script>
-    <script src="crypto-bot.js?v=shared-wallet" defer></script>
+    <script src="dashboard.js?v=new-methods" defer></script>
+    <script src="crypto-bot.js?v=new-methods" defer></script>
   </head>
   <body>
     <a class="skip" href="#performance">Skip to performance</a>
@@ -232,7 +232,7 @@
                 </div>
               </dl>
               <p>
-                Both BTC strategies and OddsBot share one wallet. When you combine tags,
+                All Polymarket bots share one wallet. When you combine tags,
                 we use one opening balance and count each deposit, withdrawal
                 and completed deal once. Overlapping days count once too.
               </p>
@@ -913,6 +913,10 @@
         BTC90_2of3 track five-minute Bitcoin trades held to settlement.
         BTC90_2of3 skips trades when at least two of three warnings apply.
         Its position target scales with wallet equity, subject to risk limits.
+        Temperatures places standing bids on the highest temperature a city
+        reaches in a day. Hourly crypto places standing bids on where Bitcoin
+        and Ethereum stand at the end of an hour. Both hold to settlement and
+        keep their tag in the list while they wait for a first purchase.
         Select both BTC tags to see their combined history. Each entry
         keeps the tag of the bot version that opened it, even if it closes
         later. Select one or more tags above the chart or on the chart itself.
@@ -950,7 +954,8 @@
       </p>
       <h3>How fresh is the data?</h3>
       <p>
-        A read-only publisher on the bot host checks every 15 minutes. Trade
+        The bots’ records reach a read-only publisher every ten minutes, and it
+        checks every 15 minutes. A LIVE badge needs a recent sign of life. Trade
         changes publish on the next successful check. Quiet periods receive a
         timestamp update every six hours. The footer shows the snapshot time.
       </p>

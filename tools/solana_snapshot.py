@@ -89,6 +89,11 @@ def _http_json(
             last_exc = exc
             if exc.code not in {429, 500, 502, 503, 504} or attempt + 1 == retries:
                 raise
+            wait = exc.headers.get("Retry-After", "") if exc.headers else ""
+            if wait.isdigit():
+                if int(wait) > 10:
+                    raise
+                time.sleep(int(wait))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             last_exc = exc
             if attempt + 1 == retries:
@@ -121,7 +126,6 @@ def fetch_sol_price_at(
     block_time: int,
     *,
     cache_conn: sqlite3.Connection | None = None,
-    spot_fallback: float | None = None,
 ) -> float:
     minute_ts = (int(block_time) // 60) * 60
     if cache_conn is not None:
@@ -130,22 +134,16 @@ def fetch_sol_price_at(
         ).fetchone()
         if row is not None:
             return float(row[0])
-    price: float | None = None
-    try:
-        url = (
-            "https://api.binance.com/api/v3/klines?symbol=SOLUSDT&interval=1m"
-            f"&startTime={minute_ts * 1000}&limit=1"
-        )
-        rows = _http_json(url, timeout=10.0)
-        if rows and len(rows[0]) >= 5:
-            price = float(rows[0][4])
-    except Exception:
-        price = None
-    if price is None:
-        if spot_fallback is None:
-            spot_fallback = fetch_sol_spot_usd()
-        price = float(spot_fallback)
-    elif cache_conn is not None:
+    url = (
+        "https://api.binance.com/api/v3/klines?symbol=SOLUSDT&interval=1m"
+        f"&startTime={minute_ts * 1000}&limit=1"
+    )
+    rows = _http_json(url, timeout=10.0)
+    if not rows or len(rows[0]) < 5 or int(rows[0][0]) // 1000 != minute_ts:
+        # Today's price would misstate an old trade. Retry at the next refresh.
+        raise ValueError("Historical SOL price unavailable")
+    price = float(rows[0][4])
+    if cache_conn is not None:
         cache_conn.execute(
             "INSERT OR REPLACE INTO sol_price_cache (minute_ts, price_usd) VALUES (?, ?)",
             (minute_ts, price),
@@ -381,6 +379,7 @@ def reconstruct(
     token_quotes: dict[str, dict[str, Any]],
     sol_price_lookup: Any,
     now: int,
+    live: bool = False,
 ) -> dict[str, Any]:
     ordered = sorted(
         ((int(slot), int(bt), tx) for slot, bt, tx in transactions if bt and tx and tx.get("meta")),
@@ -582,7 +581,7 @@ def reconstruct(
         "checked": int(now),
         "bot": "Grok Night Desk",
         "chain": "Solana",
-        "live": True,
+        "live": live,
         "currency": "USD",
         "unit": PNL_SCALE,
         "wallet": {
@@ -626,6 +625,7 @@ def solana_snapshot(
     *,
     rpc_url: str | None = None,
     cache_path: Path | None = None,
+    live: bool = False,
 ) -> dict[str, Any]:
     local_dir = Path(__file__).resolve().parents[1] / ".local"
     if rpc_url is None:
@@ -653,8 +653,9 @@ def solana_snapshot(
             live_balances,
             sol_spot,
             quotes,
-            lambda ts: fetch_sol_price_at(ts, cache_conn=conn, spot_fallback=sol_spot),
+            lambda ts: fetch_sol_price_at(ts, cache_conn=conn),
             now,
+            live,
         )
     finally:
         conn.close()

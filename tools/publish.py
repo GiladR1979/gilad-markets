@@ -13,15 +13,21 @@ if __package__:
     from .public_data import METRIC, UNIT, public_snapshot, public_text
     from .snapshot import snapshot
     from .solana_snapshot import solana_snapshot
+    from .worker_records import RunningOnly, fetch
 else:
     from bnb_snapshot import bnb_snapshot
     from comments import approved_comments
     from public_data import METRIC, UNIT, public_snapshot, public_text
     from snapshot import snapshot
     from solana_snapshot import solana_snapshot
+    from worker_records import RunningOnly, fetch
 
 
 PUBLIC_REPO = "repos/GiladR1979/gilad-markets"
+
+
+class NotPublished(RuntimeError):
+    """GitHub answered that the file does not exist yet."""
 
 
 def github(exe, endpoint, *, body=None, method="PUT"):
@@ -36,6 +42,8 @@ def github(exe, endpoint, *, body=None, method="PUT"):
         input=json.dumps(body).encode() if body is not None else None,
     )
     if result.returncode:
+        if b"HTTP 404" in result.stderr:
+            raise NotPublished("No such file on GitHub")
         raise RuntimeError("GitHub snapshot operation failed")
     return json.loads(result.stdout)
 
@@ -100,7 +108,7 @@ def publish_json(gh, endpoint, previous, data, message):
 
 
 def _refresh_chain_snapshot(
-    gh, *, label, wallet_filename, docs_filename, builder, message
+    gh, *, label, wallet_filename, docs_filename, builder, message, live
 ):
     wallet_file = Path(__file__).resolve().parents[1] / ".local" / wallet_filename
     if not wallet_file.is_file():
@@ -114,10 +122,10 @@ def _refresh_chain_snapshot(
     try:
         previous = github(gh, endpoint + "?ref=main")
         old = json.loads(snapshot_bytes(gh, previous))
-    except RuntimeError:
-        previous = None
-        old = None
-    new = public_snapshot(builder(wallet))
+    except NotPublished:
+        # Any other failure stops here, or a retry would overwrite unseen data.
+        pass
+    new = public_snapshot(builder(wallet, live=live))
     if old is not None:
         if new["checked"] < old["checked"]:
             raise ValueError(f"Publisher clock predates the published {label} snapshot")
@@ -128,7 +136,7 @@ def _refresh_chain_snapshot(
     publish_json(gh, endpoint, previous, new, message)
 
 
-def refresh_solana(gh):
+def refresh_solana(gh, live=False):
     _refresh_chain_snapshot(
         gh,
         label="Solana",
@@ -136,10 +144,11 @@ def refresh_solana(gh):
         docs_filename="solana.json",
         builder=solana_snapshot,
         message="Refresh Solana bot performance",
+        live=live,
     )
 
 
-def refresh_bnb(gh):
+def refresh_bnb(gh, live=False):
     _refresh_chain_snapshot(
         gh,
         label="BNB",
@@ -147,6 +156,7 @@ def refresh_bnb(gh):
         docs_filename="bnb.json",
         builder=bnb_snapshot,
         message="Refresh BNB bot performance",
+        live=live,
     )
 
 
@@ -182,6 +192,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
     failed = False
     try:
+        running = fetch()
+    except Exception as exc:
+        # The older records stay. The page then shows results without live badges.
+        running = exc.running if isinstance(exc, RunningOnly) else {}
+        print("Worker records failed (" + type(exc).__name__ + ").", file=sys.stderr)
+        failed = True
+    try:
         refresh_comments(args.gh)
     except Exception as exc:
         print("Comment refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
@@ -194,7 +211,7 @@ if __name__ == "__main__":
         failed = True
     for name, fn in [("Solana", refresh_solana), ("BNB", refresh_bnb)]:
         try:
-            fn(args.gh)
+            fn(args.gh, running.get(name.lower(), False))
         except Exception as exc:
             print(f"{name} refresh failed (" + type(exc).__name__ + ").", file=sys.stderr)
             failed = True

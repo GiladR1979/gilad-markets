@@ -88,7 +88,7 @@ def public_snapshot(private):
         return result
 
     public = _fields(
-        private, "checked method methodSince tag commit tagActive bot chain nativeSymbol live"
+        private, "checked method methodSince tag commit bot chain nativeSymbol live"
     )
     public.update(version=2, metric=METRIC, unit=UNIT, baselineAt=first["at"])
     for key in ("deals", "provisional", "openPositions"):

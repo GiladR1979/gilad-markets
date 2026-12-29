@@ -1,6 +1,10 @@
 import json
 
-from tools.bnb_snapshot import PNL_SCALE, reconstruct
+import pytest
+
+from tools import bnb_snapshot as bnb
+from tools import solana_snapshot as solana
+from tools.bnb_snapshot import PNL_SCALE, history_is_complete, reconstruct
 
 
 WALLET = "0x" + "1" * 40
@@ -149,3 +153,59 @@ def test_buy_approve_sell_and_open_position_with_privacy():
     assert TOKEN_A.lower() not in raw.lower()
     assert TOKEN_B.lower() not in raw.lower()
     assert "0xsell1" not in raw
+
+
+def _history():
+    return [
+        {**_ext(1, 100, "0xa", ROUTER, WALLET, 1.0)},
+        {**_ext(2, 200, "0xb", WALLET, ROUTER, 0.25)},
+        {**_ext(3, 300, "0xc", WALLET, ROUTER, 0.5, ok=0)},
+        _intl(4, 400, "0xd", ROUTER, WALLET, 0.1),
+    ]
+
+
+def test_stored_history_is_complete_only_when_count_and_balance_agree():
+    fee = round(0.00001 * 1e18)
+    balance = round(0.85 * 1e18) - 2 * fee
+    assert history_is_complete(WALLET, _history(), balance, 2)
+    assert not history_is_complete(WALLET, _history(), balance, 3)
+    assert not history_is_complete(WALLET, _history(), balance + 1, 2)
+    assert not history_is_complete(WALLET, [], 0, 0)
+
+
+def test_archive_is_asked_only_when_the_wallet_changed(tmp_path, monkeypatch):
+    conn = bnb._open_cache(tmp_path / "cache.sqlite3")
+    for i, tr in enumerate(_history()):
+        conn.execute(
+            "INSERT INTO transfers VALUES (?, 'x', ?, ?, ?, ?)",
+            (str(i), i, i, tr["hash"], json.dumps(tr)),
+        )
+    chain = {
+        "eth_getTransactionCount": hex(2),
+        "eth_getBalance": hex(round(0.85 * 1e18) - 2 * round(0.00001 * 1e18)),
+    }
+    monkeypatch.setattr(bnb, "_live_rpc", lambda method, params: chain[method])
+    asked = []
+    monkeypatch.setattr(
+        bnb, "fetch_wallet_transfers", lambda *args: asked.append(args) or _history()
+    )
+    transfers, balance = bnb.load_transfers(WALLET, None, conn)
+    assert len(transfers) == 4 and round(balance, 4) == 0.85 and not asked
+    chain["eth_getTransactionCount"] = hex(3)
+    with pytest.raises(RuntimeError, match="no archive"):
+        bnb.load_transfers(WALLET, None, conn)
+    bnb.load_transfers(WALLET, "https://archive.invalid", conn)
+    assert len(asked) == 1
+    conn.close()
+
+
+@pytest.mark.parametrize("fetch, module", [
+    (bnb.fetch_bnb_price_at, bnb), (solana.fetch_sol_price_at, solana),
+])
+def test_an_old_trade_is_never_priced_at_another_time(monkeypatch, fetch, module):
+    monkeypatch.setattr(module, "_http_json", lambda url, **kw: [[120_000, 1, 1, 1, "5"]])
+    assert fetch(150) == 5
+    for rows in ([], [[180_000, 1, 1, 1, "5"]]):
+        monkeypatch.setattr(module, "_http_json", lambda url, rows=rows, **kw: rows)
+        with pytest.raises(ValueError, match="unavailable"):
+            fetch(150)

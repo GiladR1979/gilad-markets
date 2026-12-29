@@ -1,8 +1,10 @@
-# Public dashboard workflow
+# From private records to public page
 
-1. [Prepare](tools/CONTEXT.md) the percentage snapshots from read-only sources.
-2. [Check](tests/CONTEXT.md) the actual files and synthetic cases.
-3. [Serve](docs/CONTEXT.md) the reviewed files and verify the public dashboard.
+One job: route a change through the three stages in their order.
 
-Each snapshot's `checked` timestamp records its last published observation.
-The website is static. Private accounting and source configuration stay on the host.
+1. [Prepare](tools/CONTEXT.md): private records become percentage snapshots.
+2. [Verify](tests/CONTEXT.md): synthetic cases and the published files.
+3. [Serve](docs/CONTEXT.md): the static page shows the snapshots.
+
+Rules that hold across stages are in [references/](references/). Each snapshot's
+`checked` is the time of its last published observation.

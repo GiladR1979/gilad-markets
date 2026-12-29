@@ -63,8 +63,8 @@ test("simultaneous workers contribute once per actual booking, including crashes
     { closed: 4, pnl: 5 },
   ];
   assert.deepEqual(series(rows, 1, 4).points, [
-    { t: 1, v: 2, tag: "BTC90 + OddsBot" },
-    { t: 3, v: 5, tag: "BTC90" },
+    { t: 1, v: 2, tags: ["BTC90", "OddsBot"] },
+    { t: 3, v: 5, tags: ["BTC90"] },
     { t: 4, v: 10 },
   ]);
 });
@@ -105,4 +105,15 @@ test("a revalued open loss and a simultaneous close combine without duplication"
   const all = series([open, flat, unchanged], 0, 3);
   assert.equal(all.total, -125);
   assert.equal(all.contributing.length, 3);
+});
+
+test("presets count every open market, tags only their own", () => {
+  const open = [
+    { releaseTag: "A", verified: true },
+    { releaseTag: "A", verified: true },
+    { verified: false },
+  ];
+  assert.equal(dealScope(eras, [], open).openMarkets, 3);
+  assert.equal(dealScope(eras, ["verified"], open).openMarkets, 2);
+  assert.equal(dealScope(eras, ["A"], open).openMarkets, 2);
 });

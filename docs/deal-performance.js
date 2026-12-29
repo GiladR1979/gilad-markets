@@ -36,7 +36,7 @@ function performanceSeries(deals, since, through) {
     .map(([t, change]) => {
       total += change;
       const point = { t, v: total };
-      if (tags.has(t)) point.tag = [...tags.get(t)].sort().join(" + ");
+      if (tags.has(t)) point.tags = [...tags.get(t)].sort();
       return point;
     });
   return { points, total, contributing };

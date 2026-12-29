@@ -13,8 +13,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-DEFAULT_ARCHIVE_RPC = "https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3"
-FALLBACK_LIVE_RPCS = (
+LIVE_RPCS = (
     "https://bsc-dataseed.binance.org",
     "https://bsc-rpc.publicnode.com",
 )
@@ -103,6 +102,11 @@ def _http_json(
             last_exc = exc
             if exc.code not in {429, 500, 502, 503, 504} or attempt + 1 == retries:
                 raise
+            wait = exc.headers.get("Retry-After", "") if exc.headers else ""
+            if wait.isdigit():
+                if int(wait) > 10:
+                    raise
+                time.sleep(int(wait))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             last_exc = exc
             if attempt + 1 == retries:
@@ -138,7 +142,6 @@ def fetch_bnb_price_at(
     block_ts: int,
     *,
     cache_conn: sqlite3.Connection | None = None,
-    spot_fallback: float | None = None,
 ) -> float:
     minute_ts = (int(block_ts) // 60) * 60
     if cache_conn is not None:
@@ -147,22 +150,16 @@ def fetch_bnb_price_at(
         ).fetchone()
         if row is not None:
             return float(row[0])
-    price: float | None = None
-    try:
-        url = (
-            "https://api.binance.com/api/v3/klines?symbol=BNBUSDT&interval=1m"
-            f"&startTime={minute_ts * 1000}&limit=1"
-        )
-        rows = _http_json(url, timeout=10.0)
-        if rows and len(rows[0]) >= 5:
-            price = float(rows[0][4])
-    except Exception:
-        price = None
-    if price is None:
-        if spot_fallback is None:
-            spot_fallback = fetch_bnb_spot_usd()
-        price = float(spot_fallback)
-    elif cache_conn is not None:
+    url = (
+        "https://api.binance.com/api/v3/klines?symbol=BNBUSDT&interval=1m"
+        f"&startTime={minute_ts * 1000}&limit=1"
+    )
+    rows = _http_json(url, timeout=10.0)
+    if not rows or len(rows[0]) < 5 or int(rows[0][0]) // 1000 != minute_ts:
+        # Today's price would misstate an old trade. Retry at the next refresh.
+        raise ValueError("Historical BNB price unavailable")
+    price = float(rows[0][4])
+    if cache_conn is not None:
         cache_conn.execute(
             "INSERT OR REPLACE INTO bnb_price_cache (minute_ts, price_usd) VALUES (?, ?)",
             (minute_ts, price),
@@ -244,44 +241,73 @@ def fetch_token_quotes(
     return out
 
 
-def fetch_live_bnb_balance(wallet: str, rpc_url: str) -> float:
-    urls = [rpc_url, *(u for u in FALLBACK_LIVE_RPCS if u != rpc_url)]
+def _live_rpc(method: str, params: list[Any]) -> Any:
     last_exc: Exception | None = None
-    for url in urls:
+    for url in LIVE_RPCS:
         try:
-            res = rpc_call(url, "eth_getBalance", [wallet, "latest"], timeout=12.0)
-            return float(int(res, 16)) / 1e18
+            return rpc_call(url, method, params, timeout=12.0)
         except Exception as exc:
             last_exc = exc
-    raise RuntimeError(f"Could not read live BNB balance: {last_exc}")
+    raise RuntimeError(f"No public BNB node answered {method}") from last_exc
+
+
+def history_is_complete(
+    wallet: str, transfers: list[dict[str, Any]], live_wei: int, nonce: int
+) -> bool:
+    """Prove from the chain's own counters that no trade or BNB transfer is missing.
+
+    Every trade needs a transaction of this wallet, so its count must agree, and
+    the stored amounts and fees must add up to the live balance to the last wei.
+    """
+    w = wallet.lower()
+    balance, sent = 0, set()
+    for txh, group in _dedupe_transfers(transfers).items():
+        for tr in group:
+            if tr.get("category") not in ("external", "internal"):
+                continue
+            outgoing = str(tr.get("from") or "").lower() == w
+            if tr.get("receiptsStatus", 1) != 0:
+                value = _parse_int(tr.get("value")) or 0
+                if str(tr.get("to") or "").lower() == w:
+                    balance += value
+                if outgoing:
+                    balance -= value
+            if outgoing and tr.get("category") == "external":
+                sent.add(txh)
+                balance -= (_parse_int(tr.get("gasUsed")) or 0) * (
+                    _parse_int(tr.get("gasPrice")) or 0
+                )
+    return bool(sent) and len(sent) == nonce and balance == live_wei
+
+
+def load_transfers(
+    wallet: str, archive_rpc: str | None, conn: sqlite3.Connection
+) -> tuple[list[dict[str, Any]], float]:
+    """Use the stored history while it is complete, and the archive only to extend it."""
+    nonce = int(_live_rpc("eth_getTransactionCount", [wallet, "latest"]), 16)
+    live_wei = int(_live_rpc("eth_getBalance", [wallet, "latest"]), 16)
+    stored = _stored_transfers(conn)
+    if not history_is_complete(wallet, stored, live_wei, nonce):
+        if archive_rpc is None:
+            raise RuntimeError("BNB history changed and no archive node is configured")
+        stored = fetch_wallet_transfers(wallet, archive_rpc, conn)
+    return stored, live_wei / 1e18
 
 
 def fetch_live_token_balances(
     wallet: str,
     candidates: dict[str, int],
-    rpc_url: str,
 ) -> dict[str, float]:
     """Query live BEP-20 balanceOf for token contracts that still appear non-zero."""
     if not candidates:
         return {}
     clean_w = wallet.lower().replace("0x", "").rjust(64, "0")
     call_data = "0x70a08231" + clean_w
-    urls = [rpc_url, *(u for u in FALLBACK_LIVE_RPCS if u != rpc_url)]
     balances: dict[str, float] = {}
     for token_addr, decimals in candidates.items():
-        for url in urls:
-            try:
-                res = rpc_call(
-                    url,
-                    "eth_call",
-                    [{"to": token_addr, "data": call_data}, "latest"],
-                    timeout=10.0,
-                )
-                raw = int(res, 16) if res and res != "0x" else 0
-                balances[token_addr.lower()] = float(raw) / (10**decimals)
-                break
-            except Exception:
-                continue
+        res = _live_rpc("eth_call", [{"to": token_addr, "data": call_data}, "latest"])
+        raw = int(res, 16) if res and res != "0x" else 0
+        balances[token_addr.lower()] = float(raw) / (10**decimals)
     return balances
 
 
@@ -341,6 +367,10 @@ def fetch_wallet_transfers(
         )
         cache_conn.commit()
 
+    return _stored_transfers(cache_conn)
+
+
+def _stored_transfers(cache_conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = cache_conn.execute(
         "SELECT payload FROM transfers ORDER BY block_num ASC, block_ts ASC, tx_hash ASC, uid ASC"
     ).fetchall()
@@ -460,6 +490,7 @@ def reconstruct(
     token_quotes: dict[str, dict[str, Any]],
     bnb_price_lookup: Any,
     now: int,
+    live: bool = False,
 ) -> dict[str, Any]:
     w = wallet.lower()
     by_hash = _dedupe_transfers(transfers)
@@ -723,7 +754,7 @@ def reconstruct(
         "bot": "Grok Night Desk · BNB",
         "chain": "BNB Chain",
         "nativeSymbol": "BNB",
-        "live": True,
+        "live": live,
         "currency": "USD",
         "unit": PNL_SCALE,
         "wallet": {
@@ -779,6 +810,7 @@ def bnb_snapshot(
     *,
     rpc_url: str | None = None,
     cache_path: Path | None = None,
+    live: bool = False,
 ) -> dict[str, Any]:
     local_dir = Path(__file__).resolve().parents[1] / ".local"
     if rpc_url is None:
@@ -786,16 +818,15 @@ def bnb_snapshot(
         rpc_url = (
             rpc_file.read_text(encoding="utf-8").strip()
             if rpc_file.is_file() and rpc_file.read_text(encoding="utf-8").strip()
-            else DEFAULT_ARCHIVE_RPC
+            else None
         )
     cache_file = cache_path or (local_dir / "bnb-tx-cache-v1.sqlite3")
     conn = _open_cache(cache_file)
     try:
         bnb_spot = fetch_bnb_spot_usd()
-        live_bnb = fetch_live_bnb_balance(wallet, rpc_url)
-        transfers = fetch_wallet_transfers(wallet, rpc_url, conn)
+        transfers, live_bnb = load_transfers(wallet, rpc_url, conn)
         all_addrs, active_decimals = _open_candidate_decimals(wallet, transfers)
-        live_tokens = fetch_live_token_balances(wallet, active_decimals, rpc_url)
+        live_tokens = fetch_live_token_balances(wallet, active_decimals)
         active_addrs = {a for a, bal in live_tokens.items() if bal > 0}
         quotes = fetch_token_quotes(all_addrs, cache_conn=conn, active_addrs=active_addrs)
         now = int(time.time())
@@ -809,8 +840,9 @@ def bnb_snapshot(
             live_tokens,
             bnb_spot,
             quotes,
-            lambda ts: fetch_bnb_price_at(ts, cache_conn=conn, spot_fallback=bnb_spot),
+            lambda ts: fetch_bnb_price_at(ts, cache_conn=conn),
             now,
+            live,
         )
     finally:
         conn.close()

@@ -94,7 +94,7 @@ function renderOpenPositionCard(item) {
   }
   source.append(
     document.createTextNode(
-      item.releaseTag ?? (item.verified ? "Bot ledger" : "Account history"),
+      era?.label ?? item.releaseTag ?? (item.verified ? "Bot ledger" : "Account history"),
     ),
   );
   if (era?.live) source.append(span("span", "live-tag", "LIVE"));
@@ -451,8 +451,8 @@ function renderDealCard(deal) {
   card.dataset.mood = moodKey;
   const top = span("div", "deal-top", "");
   const heading = span("div", "deal-heading", "");
-  const attribution = deal.releaseTag ?? (deal.method
-    ? data.tag
+  const attribution = deal.releaseTag ? tagLabel(deal.releaseTag) : (deal.method
+    ? tagLabel(data.tag)
     : deal.verified
       ? "Bot ledger"
       : "Account history");
@@ -460,7 +460,7 @@ function renderDealCard(deal) {
   if (deal.releaseTag) {
     const dot = span("span", "deal-era-dot", "");
     dot.setAttribute("aria-hidden", "true");
-    dot.style.background = eraColor(deal.releaseTag);
+    dot.style.background = eraByTag(deal.releaseTag)?.color ?? eraColor(deal.releaseTag);
     source.append(dot);
   }
   source.append(

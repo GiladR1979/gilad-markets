@@ -11,6 +11,11 @@ from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 
+if __package__:
+    from .worker_records import exported_at, exported_text
+else:
+    from worker_records import exported_at, exported_text
+
 
 BTC_TAG = "BTC90"
 TWO_TAG = "BTC90_2of3"
@@ -32,6 +37,9 @@ class BtcEntries:
 
 def release_name(directory):
     """Only export the most recent reachable numbered BTC release label."""
+    recorded = exported_text(directory, "RELEASE")
+    if recorded is not None:
+        return recorded if re.fullmatch(r"BTC90-v\d+\.\d+\.\d+", recorded) else ""
     try:
         proc = subprocess.run(
             ["git", "-C", str(directory), "describe", "--tags", "--abbrev=0",
@@ -56,6 +64,9 @@ def _tag(record):
 
 
 def _status(directory, now):
+    now = exported_at(directory, now)
+    if now is None:
+        return None, False, None
     try:
         status = json.loads((directory / "state/live.json").read_bytes())
         if not isinstance(status, dict):
