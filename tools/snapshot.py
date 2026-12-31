@@ -14,14 +14,14 @@ from pathlib import Path
 
 if __package__:
     from .at120_entries import BTC_TAG, TWO_TAG, at120_entries, release_name
-    from .deal_history import get_json, remaining_basis
+    from .deal_history import QUANTUM, get_json, remaining_basis
     from .desk_entries import desk_entries, exported_bots
     from .oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from .settlement import lookup
     from .tennis_entries import tennis_entries
 else:
     from at120_entries import BTC_TAG, TWO_TAG, at120_entries, release_name
-    from deal_history import get_json, remaining_basis
+    from deal_history import QUANTUM, get_json, remaining_basis
     from desk_entries import desk_entries, exported_bots
     from oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from settlement import lookup
@@ -365,23 +365,58 @@ def price_rule_loss(legs):
     }
 
 
+HOLDING = (
+    "proxy_wallet",
+    "condition_id",
+    "outcome_index",
+    "opposite_token_id",
+    "first_entry_at",
+    "last_event_at",
+    "total_size",
+    "current_size",
+    "entry_fees_usdc",
+)
+BOOKED = ("avg_price", "entry_cost_usdc", "total_cost_usdc", "realized_pnl")
+
+
+def same_accounting(active, closed):
+    """Do both provider views describe one holding at the same moment?
+
+    The closed view may count the entry fee as cost, and once the market has
+    paid it may book the result of the shares still held. Nothing else may
+    differ. The average price follows from the cost.
+    """
+    if any(active.get(k) != closed.get(k) for k in HOLDING):
+        return False
+    if all(active.get(k) == closed.get(k) for k in BOOKED):
+        return True
+    if any(
+        row.get(k) is None
+        for row in (active, closed)
+        for k in ("entry_cost_usdc", "entry_fees_usdc", "total_cost_usdc", "realized_pnl")
+    ):
+        return False
+    rounding = 3 * QUANTUM
+    fee = number(active["entry_fees_usdc"])
+    cost = number(closed["entry_cost_usdc"]) - number(active["entry_cost_usdc"])
+    if min(abs(cost), abs(cost - fee)) > rounding:
+        return False
+    booked = number(closed["realized_pnl"]) - number(active["realized_pnl"])
+    if abs(booked) <= rounding:
+        return True
+    price = active.get("current_price")
+    if (
+        active["status"] != "REDEEMABLE"
+        or price is None
+        or number(price) not in (0, Decimal("0.5"), 1)
+    ):
+        return False
+    result = number(active["current_size"]) * number(price) - remaining_basis(active)
+    return abs(booked - result) <= rounding
+
+
 def reconcile_positions(rows):
     """Count one holding when both provider views report the same accounting."""
-    accounting = (
-        "proxy_wallet",
-        "condition_id",
-        "outcome_index",
-        "opposite_token_id",
-        "first_entry_at",
-        "last_event_at",
-        "total_size",
-        "current_size",
-        "avg_price",
-        "entry_cost_usdc",
-        "entry_fees_usdc",
-        "total_cost_usdc",
-        "realized_pnl",
-    )
     tokens = {}
     for row in rows:
         token = row["token_id"]
@@ -395,13 +430,14 @@ def reconcile_positions(rows):
         if (
             closed["status"] != "CLOSED"
             or active["status"] not in {"OPEN", "REDEEMABLE"}
-            or any(active.get(k) != closed.get(k) for k in accounting)
+            or not same_accounting(active, closed)
         ):
             raise ValueError(
                 "Position moved between lifecycle views; retry next refresh"
             )
-        # The closed view reports realized returns even when shares remain. The
-        # active view carries the mark and remaining basis for those same shares.
+        # The closed view reports realized returns even when shares remain, and
+        # books their payout late or not at all. The active view carries the
+        # mark and remaining basis for those same shares.
         tokens[token] = active if number(active["current_size"]) > 0 else closed
     return tokens.values()
 

@@ -114,6 +114,52 @@ def test_distinct_accounting_in_two_views_still_rejects_inconsistent_snapshot(ch
         build([row, {**row, "status": "OPEN", **changed}], "Tagged", None, {}, {}, 200)
 
 
+def two_views(payout, *, booked=True, **changes):
+    """One settled holding as the provider's redeemable and closed views show it."""
+    active = dict(
+        leg("a", "1", "-0.05", quantity="10", bought="10"),
+        status="REDEEMABLE", avg_price="0.4", entry_cost_usdc="4",
+        entry_fees_usdc="0.05", total_cost_usdc="4.05", current_price=payout,
+    )
+    result = Decimal("-0.05") + (10 * Decimal(payout) - 4 if booked else 0)
+    closed = dict(
+        active, status="CLOSED", avg_price="0.405", entry_cost_usdc="4.05",
+        total_cost_usdc="4.1", realized_pnl=str(result),
+    )
+    return active, {**closed, **changes}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("booked", [True, False])
+@pytest.mark.parametrize("payout,pnl", [("0", -40_500), ("1", 59_500), ("0.5", 9_500)])
+def test_redeemable_view_wins_and_the_payout_counts_once(payout, pnl, booked, reverse):
+    rows = list(two_views(payout, booked=booked))
+    if reverse:
+        rows.reverse()
+    won = Decimal(payout)
+    paid = {"a": Settlement(160, {"1": won, "2": 1 - won})}
+    deals = build(rows, "Tagged", None, {}, {}, 200, settlements=paid)["deals"]
+    assert [(d["pnl"], d["legs"]) for d in deals] == [(pnl, 1)]
+
+
+@pytest.mark.parametrize("payout,changes", [
+    ("0", {"realized_pnl": "-3"}),
+    ("0", {"entry_cost_usdc": "4.2"}),
+    ("0", {"current_size": "9"}),
+    ("0", {"last_event_at": 151}),
+    ("0.3", {}),
+])
+def test_views_that_lead_to_another_result_still_stop_the_export(payout, changes):
+    with pytest.raises(ValueError, match="lifecycle"):
+        build(list(two_views(payout, **changes)), "Tagged", None, {}, {}, 200)
+
+
+def test_an_open_market_cannot_have_booked_its_payout():
+    active, closed = two_views("1")
+    with pytest.raises(ValueError, match="lifecycle"):
+        build([{**active, "status": "OPEN"}, closed], "Tagged", None, {}, {}, 200)
+
+
 def test_tag_order_uses_release_number_across_pages(monkeypatch):
     import json
     from types import SimpleNamespace
