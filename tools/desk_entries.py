@@ -1,4 +1,4 @@
-"""Read the confirmed purchases of the two standing-bid bots without a key."""
+"""Read the confirmed purchases of the hourly and temperature bots without a key."""
 
 import collections
 import json
@@ -16,6 +16,7 @@ else:
 BOTS = {
     "heat": ("Temperatures", "Temperatures", "City temperature markets"),
     "far": ("HourlyCrypto", "Hourly crypto", "Hourly BTC and ETH markets"),
+    "quick": ("QuickCrypto", "Quick crypto", "Hourly BTC and ETH markets"),
 }
 DESK_TAGS = tuple(tag for tag, _, _ in BOTS.values())
 SHARE_SCALE = 1_000_000
@@ -30,6 +31,11 @@ class DeskEntries:
     since: int | None
     live: bool
     sizes: collections.Counter
+
+
+def exported_bots(directory):
+    """The bots whose records the server already sends. A new one joins later."""
+    return [name for name in BOTS if (Path(directory) / name).is_dir()]
 
 
 def _live(directory, name, now):
@@ -51,8 +57,12 @@ def _live(directory, name, now):
 
 
 def _bought(directory):
-    """Shares per token and the first start. A purchase counts once."""
-    begin, seen, bought = None, {}, collections.Counter()
+    """Shares per token and the first start. A purchase counts once.
+
+    When the settlement of a trade fails, the worker writes the same trade
+    again with a minus sign. That takes the purchase back.
+    """
+    begin, seen, failed, bought = None, {}, set(), collections.Counter()
     with (directory / "state/entries.jsonl").open(encoding="utf-8") as stream:
         for line in stream:
             entry = json.loads(line)
@@ -73,11 +83,18 @@ def _bought(directory):
             if (
                 not all(isinstance(v, str) and v for v in (*key, token))
                 or not atoms.is_finite()
-                or atoms <= 0
+                or atoms == 0
                 or atoms != int(atoms)
             ):
                 raise ValueError("Invalid desk purchase")
-            value = token, int(atoms)
+            value = token, abs(int(atoms))
+            if atoms < 0:
+                if seen.get(key) != value:
+                    raise ValueError("Failed desk trade without its purchase")
+                if key not in failed:
+                    failed.add(key)
+                    bought[token] += int(atoms)
+                continue
             if key in seen:
                 if seen[key] != value:
                     raise ValueError("Conflicting desk purchases")

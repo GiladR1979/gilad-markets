@@ -15,14 +15,14 @@ from pathlib import Path
 if __package__:
     from .at120_entries import BTC_TAG, TWO_TAG, at120_entries, release_name
     from .deal_history import get_json, remaining_basis
-    from .desk_entries import BOTS, desk_entries
+    from .desk_entries import desk_entries, exported_bots
     from .oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from .settlement import lookup
     from .tennis_entries import tennis_entries
 else:
     from at120_entries import BTC_TAG, TWO_TAG, at120_entries, release_name
     from deal_history import get_json, remaining_basis
-    from desk_entries import BOTS, desk_entries
+    from desk_entries import desk_entries, exported_bots
     from oddsbot_entries import ODDSBOT_TAG, oddsbot_entries, source_commit
     from settlement import lookup
     from tennis_entries import tennis_entries
@@ -704,7 +704,7 @@ def snapshot(ledger, repository, gh, *, price_cache=None):
     desk_source = source_path.with_name("desk-source.txt")
     if desk_source.is_file():
         desk_dir = Path(desk_source.read_text(encoding="utf-8").strip())
-        for name in BOTS:
+        for name in exported_bots(desk_dir):
             desk = desk_entries(
                 desk_dir / name, name, wallet, reconcile_positions(rows), now=now
             )

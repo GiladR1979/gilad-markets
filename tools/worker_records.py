@@ -16,7 +16,7 @@ LOCAL = Path(__file__).resolve().parents[1] / ".local"
 NAME = "worker-records"
 MAX_AGE = 45 * 60
 MAX_BYTES = 100_000_000
-WORKERS = frozenset({"oddsbot", "at120", "heat", "far"})
+WORKERS = frozenset({"oddsbot", "at120", "heat", "far", "quick"})
 SSH = r"C:\Windows\System32\OpenSSH\ssh.exe"
 
 

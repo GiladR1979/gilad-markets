@@ -43,6 +43,7 @@ let inspection = null,
 const fixedEraColors = {
   Temperatures: "#a21caf",
   HourlyCrypto: "#0891b2",
+  QuickCrypto: "#be123c",
   BTC90_2of3: "#0369a1",
   BTC90: "#b34012",
   OddsBot: "#0f766e",
@@ -56,6 +57,7 @@ const fixedEraColors = {
 // These workers trade side by side. A newer tag does not end their period.
 const independentTags = [
   "OddsBot", "BTC90", "BTC90_2of3", "Temperatures", "HourlyCrypto",
+  "QuickCrypto",
 ];
 const staleAfter = 8 * 3600;
 const isStale = (checked) => Date.now() / 1000 - checked > staleAfter;
@@ -141,6 +143,7 @@ function compactTagName(tag) {
   if (tag === "BTC90") return "BTC";
   if (tag === "Temperatures") return "Temp";
   if (tag === "Hourly crypto") return "Hourly";
+  if (tag === "Quick crypto") return "Quick";
   const m = /^Successful(\d+)$/.exec(tag);
   if (m) return "S" + m[1];
   if (tag === "ShimonTennis") return "Tennis";

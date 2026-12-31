@@ -22,6 +22,16 @@ also bought stays outside the tag. A token claimed by two workers stops the
 export. A live worker appears in the tag list before its first purchase. The
 headline names the newest live worker that has traded.
 
+A trade whose settlement fails is taken back: the worker records it a second
+time with a minus sign, and both lines cancel out.
+
+Tag `QuickCrypto` covers a third worker in the hourly Bitcoin and Ethereum
+markets. It buys at once, never with a standing bid, and may buy the other side
+of a market it holds. The server sends the confirmed shares of each of its
+orders, with later corrections included. The matching rules above apply, so a
+market that both hourly workers bought into on the same side stays outside
+both tags.
+
 Their prices, sizes and limits are private, also in words on the page.
 
 ### Five-minute BTC trades

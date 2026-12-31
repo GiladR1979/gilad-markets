@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from tools.desk_entries import BOTS, DESK_TAGS, desk_entries
+from tools.desk_entries import BOTS, DESK_TAGS, desk_entries, exported_bots
 from tools.public_data import public_snapshot
 from tools.snapshot import build, claim, primary_scope
 
@@ -71,6 +71,42 @@ def test_damaged_journal_is_refused(tmp_path, entry):
         read(tmp_path, [])
 
 
+def test_a_failed_trade_takes_its_purchase_back_once(tmp_path):
+    kept, lost = fill(1, "7", "10"), fill(2, "7", "4.5")
+    undone = {**lost, "sz": "-4.5", "t": 1_200_000}
+    journal(tmp_path, [BEGIN, kept, lost, undone, undone])
+    assert read(tmp_path, [row(size="10")]).sizes == {("c7", "7"): 10_000_000}
+    journal(tmp_path, [BEGIN, lost, undone])
+    assert not read(tmp_path, [row(size="4.5")]).sizes
+
+
+@pytest.mark.parametrize("size", ["-9", "-10.5"])
+def test_a_failed_trade_must_match_its_purchase(tmp_path, size):
+    journal(tmp_path, [BEGIN, fill(1, "7", "10"), fill(1, "7", size)])
+    with pytest.raises(ValueError, match="Failed desk trade"):
+        read(tmp_path, [])
+
+
+def test_a_bot_the_server_does_not_send_yet_is_left_out(tmp_path):
+    for name in ("heat", "far"):
+        journal(tmp_path / name, [BEGIN])
+    assert exported_bots(tmp_path) == ["heat", "far"]
+    journal(tmp_path / "quick", [BEGIN])
+    assert exported_bots(tmp_path) == ["heat", "far", "quick"]
+
+
+def test_both_sides_of_one_quick_market_get_its_tag(tmp_path):
+    journal(tmp_path, [BEGIN, fill(1, "7", "10"), fill(2, "8", "6.084506")], rule="quick")
+    pair = [
+        row(condition_id="c", opposite_token_id="8"),
+        row("8", "6.0845", condition_id="c", opposite_token_id="7", outcome="No", outcome_index=1),
+    ]
+    data = desk_entries(tmp_path, "quick", WALLET, pair, now=2000)
+    assert data.live and data.tag == "QuickCrypto"
+    result = build(pair, data.family, data.begin, data.sizes, data.sizes, 2000, tag=data.tag)
+    assert [(d["releaseTag"], d["legs"], d["verified"]) for d in result["deals"]] == [("QuickCrypto", 2, True)]
+
+
 def test_live_needs_a_fresh_clean_status_and_no_brake(tmp_path):
     journal(tmp_path, [BEGIN])
     assert read(tmp_path, []).live
@@ -96,7 +132,7 @@ def test_a_desk_deal_gets_its_tag_and_exports_no_private_number(tmp_path):
     leg_keys = {key for deal in public["deals"] for leg in deal["positions"] for key in leg}
     assert leg_keys <= {"outcome", "won"}
     assert all("$" not in text and "¢" not in text for bot in BOTS.values() for text in bot)
-    assert DESK_TAGS == ("Temperatures", "HourlyCrypto")
+    assert DESK_TAGS == ("Temperatures", "HourlyCrypto", "QuickCrypto")
 
 
 def test_no_two_workers_can_claim_one_token():

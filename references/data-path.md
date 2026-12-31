@@ -18,7 +18,7 @@ change a worker.
 | --- | --- |
 | `worker-records.json` | Relay host, file, and service names of the Solana and BNB bots |
 | `oddsbot-source.txt`, `at120-source.txt` | Folders of the ETH and BTC workers in the mirror |
-| `desk-source.txt` | Folder that holds `heat` and `far` in the mirror |
+| `desk-source.txt` | Folder that holds `heat`, `far` and `quick` in the mirror |
 | `oddsbot-launch-history.log` | Launch lines from before the move to the server; they date the first wallet balance |
 | `release-source.txt` | Read-only checkout for verifying deployed commits |
 | `tennis-source.txt` | Challenger data folder with `wallet.sqlite3` and launch logs |
